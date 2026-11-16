@@ -17,6 +17,7 @@
  * 仓库列表默认取本文件所在目录的兄弟目录，可用 --roots 指定。
  */
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
@@ -28,7 +29,7 @@ const REPOS = [
   'dsh-workspace-manager',
   'dsh-temptask',
   'dsh-run-deck',
-  'dsh-taskoutsource',
+  'dsh-task-orchestrator',
 ]
 
 /** 结论到严重度，用来在多仓库之间取最严重的那个。 */
@@ -40,6 +41,51 @@ const quiet = argv.includes('--quiet')
 const rootsArg = argv.indexOf('--roots')
 const root = rootsArg >= 0 && argv[rootsArg + 1] !== undefined ? argv[rootsArg + 1] : DEFAULT_ROOT
 
+/**
+ * 跑一个探针并把它的 stdout/stderr 收进临时文件。
+ *
+ * 为什么不用管道（encoding: 'utf8' 那种写法）：DSH 沙箱里子进程的管道 stdio 会被 EPERM 拦下，
+ * spawnSync 返回 status: null、stdout: undefined，看起来就像「探针没有输出」，
+ * 于是每个仓库都被误判成 UNVERIFIABLE。改成把子进程的 stdout/stderr 直接重定向到普通文件，
+ * 不建管道，再读文件，就不受这条限制。
+ */
+function runProbe(script, cwd) {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-compat-'))
+  const outPath = path.join(tmp, 'probe.json')
+  const errPath = path.join(tmp, 'probe.err')
+  const outFd = fs.openSync(outPath, 'w')
+  const errFd = fs.openSync(errPath, 'w')
+  let run
+  try {
+    run = spawnSync(process.execPath, [script, '--json'], {
+      cwd,
+      stdio: ['ignore', outFd, errFd],
+    })
+  } finally {
+    fs.closeSync(outFd)
+    fs.closeSync(errFd)
+  }
+  const stdout = fs.readFileSync(outPath, 'utf8')
+  const stderr = fs.readFileSync(errPath, 'utf8')
+  fs.rmSync(tmp, { recursive: true, force: true })
+  return { status: run.status, error: run.error, stdout, stderr }
+}
+
+/** 探针没给出可解析结果时，尽量把真正的原因带出来，别只说「无法判定」。 */
+function explainUnparseable(run, exitCode) {
+  if (run.error) {
+    return `探针进程没能启动（${run.error.code ?? run.error.message}）`
+  }
+  const tail = [run.stderr, run.stdout]
+    .flatMap((text) => text.split('\n'))
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0)
+    .at(-1)
+  return tail
+    ? `探针没有输出可解析的结果（exit=${exitCode}）：${tail}`
+    : `探针没有输出可解析的结果（exit=${exitCode}）`
+}
+
 function probe(repo) {
   const dir = path.join(root, repo)
   const script = path.join(dir, 'scripts', 'compat-probe.mjs')
@@ -47,7 +93,7 @@ function probe(repo) {
     return { repo, verdict: 'MISSING', exitCode: 30, summary: '没有 compat-probe.mjs' }
   }
 
-  const run = spawnSync(process.execPath, [script, '--json'], { cwd: dir, encoding: 'utf8' })
+  const run = runProbe(script, dir)
   const exitCode = run.status ?? 30
   let parsed
   try {
@@ -57,7 +103,7 @@ function probe(repo) {
       repo,
       verdict: 'UNVERIFIABLE',
       exitCode,
-      summary: `探针没有输出可解析的结果（exit=${exitCode}）`,
+      summary: explainUnparseable(run, exitCode),
     }
   }
 
@@ -69,7 +115,7 @@ function probe(repo) {
             .map(([name, range]) => `${name} 要求 ${range}`)
             .join('；')
         : parsed.verdict === 'DRIFT'
-          ? parsed.changes.join('；')
+          ? (parsed.changes ?? []).join('；')
           : parsed.runtime?.version !== undefined
             ? `宿主 ${parsed.runtime.version}`
             : ''
