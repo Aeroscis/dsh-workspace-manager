@@ -71,6 +71,8 @@ CSS 写在 `#wsm-styles` 这一个 style 元素里。每次加载都覆盖它的
 
 因此边界注释是测试契约：移动或改名 `sessionActivity`、`restTops`、`moveInOrder`、`dropIndexFor`、`previewOffsets`，或者改动 `// ---- icons` 这条分隔注释，测试会直接失败，而不会静默地测一份拷贝。
 
+`test/row-pin.test.mjs` 是例外：它测的是 DOM 操作（侧栏行的图钉按钮），所以自带一份最小 DOM 桩（`createElement`、`querySelector(All)`、`appendChild`、`closest`、属性读写），把 `client.js` 里真实的 `// ---- row pin button` 块切出来跑。桩只实现那段代码真正用到的方法；要给那段代码加新的 DOM 调用时，先看桩有没有，没有就补——否则测试会在 `undefined is not a function` 上失败，而不是静默跳过。
+
 ## 置顶按钮（官方侧栏行）
 
 官方项目行带着稳定锚点 `data-row-key="workspace:<id>"`（Ungrouped 桶的 key 为空，跳过），行的尾部控件都在一个 `rowActions` 组里。这组控件的显示完全由官方 CSS 决定——`display:none`，只有悬停该行、行菜单打开时才出现（触屏下常显，但折叠行里会被裁掉一部分）。所以插件把一枚**图钉按钮接到这个 `rowActions` 组的末尾**，和官方按钮共享同一套度量（24×24、`margin:-4px` 抵消到 20px 的盒子、`gap:13px`），悬停时同时出现，空闲时行右端不留任何痕迹。
