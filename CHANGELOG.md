@@ -4,7 +4,7 @@
 
 发布渠道：npm [`@aeroscis/dsh-workspace-manager`](https://www.npmjs.com/package/@aeroscis/dsh-workspace-manager) · 源码 <https://github.com/Aeroscis/dsh-workspace-manager>
 
-## [0.5.3] - 2026-11-14
+## [0.5.3] - 2026-11-30
 
 ### 变更
 
@@ -12,6 +12,11 @@
 - **图钉从「只能取消」变成双向开关**：未置顶的工作区行也有这枚图钉，点它即置顶；已置顶行点它即取消置顶（空心=未置顶、实心=已置顶，`aria-pressed` 同步）。两种方向都不必打开管理面板。
 - **置顶状态不悬停也看得见**：已置顶的行额外有一枚 16×20 的小图钉，插在悬停组**之前**、作为行本身的直接子元素（与官方会话行的 `PinnedIndicator` 同一摆法），悬停或行菜单打开时让位给可点的图钉。它是装饰标记，不是按钮——悬停就消失的可点目标会变成陷阱。
 - 同步函数由 `syncPinnedBadges` 改为 `syncRowPins`：每轮按「偏好 ∩ 当前行」幂等补齐（悬停控件回组首、状态标记回组前），显示/隐藏仍是官方 CSS 的职责，插件不介入。
+- **插件列表标题中文带包名**：插件管理器那一行只读 locale 的 `meta.title`，中文状态下只剩
+  「工作区管理」这类意译名，对不上自己装的是哪个包。现在中文标题为
+  「工作区管理 (dsh-workspace-manager)」，英文保持「Workspace Manager」——与 dsh-dream-skin
+  及另外两个插件的写法一致。这处只影响插件管理器与集市条目读到的标题，界面内文案另走
+  一套 locale 字典。
 - **验证并声明对 DSH 0.2.2-rc.3 的支持**：用宿主自己的 `evaluatePluginCompatibility`
   逐个实测——0.2.2-rc.3 返回兼容，0.3.0-rc.1 被拒。插件代码一行未改。
   另外确认了宿主侧代码能在 rc.3 运行时里正常 import、`apply` 齐全，客户端 bundle 的注册 id
