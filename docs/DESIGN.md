@@ -71,13 +71,17 @@ CSS 写在 `#wsm-styles` 这一个 style 元素里。每次加载都覆盖它的
 
 因此边界注释是测试契约：移动或改名 `sessionActivity`、`restTops`、`moveInOrder`、`dropIndexFor`、`previewOffsets`，或者改动 `// ---- icons` 这条分隔注释，测试会直接失败，而不会静默地测一份拷贝。
 
-## 置顶标记（官方侧栏行）
+## 置顶按钮（官方侧栏行）
 
-官方 Rows 只给会话行渲染 `PinnedIndicator`，工作区行上没有置顶视觉。项目行带着稳定锚点 `data-row-key="workspace:<workspaceId>"`（Ungrouped 桶没有 id，天然不受影响），所以浏览器半边把一枚小图钉按钮直接挂进官方行——插在 `rowActions` 之前，悬停时随官方两个按钮一起左让、肩并肩排列，不遮挡 ⋮ 菜单与新建会话按钮。
+官方项目行带着稳定锚点 `data-row-key="workspace:<id>"`（Ungrouped 桶的 key 为空，跳过），行的尾部控件都在一个 `rowActions` 组里。这组控件的显示完全由官方 CSS 决定——`display:none`，只有悬停该行、行菜单打开时才出现（触屏下常显，但折叠行里会被裁掉一部分）。所以插件把一枚**图钉按钮接到这个 `rowActions` 组的末尾**，和官方按钮共享同一套度量（24×24、`margin:-4px` 抵消到 20px 的盒子、`gap:13px`），悬停时同时出现，空闲时行右端不留任何痕迹。
 
-这枚图钉是真按钮，不是装饰：点它直接**取消置顶**，不必打开管理面板。官方项目行是带 `onClick`（展开/折叠）的 `div`，还可能带 `draggable`，所以按钮上对 `pointerdown` / `mousedown` / `click` 都做 `stopPropagation`，按图钉既不会展开工作区，也不会从图钉上开始拖动整行。取消置顶走的是同一个 `togglePin`，prefs 变化会同时驱动侧栏徽标移除和排序引擎回落。
+接在**末尾**而不是插在前面：官方两个按钮的位置因此一点不挪，图钉落在行的最右端——状态本来就应该在那一侧。
 
-React 随时可能重建行：`MutationObserver` 加 prefs/list 订阅驱动幂等的 `syncPinnedBadges`（每个 pass 只做「差集合」写入，无变化即无 DOM 事件，不会跟 React 打架）。选择器用属性前缀匹配而不碰官方 CSS Modules 的 hash 类名，生产构建下依然成立。
+按钮是双向的：未置顶行点它置顶，已置顶行点它取消置顶，都不必打开管理面板。图标沿用状态语义——空心=未置顶（`label-tertiary`）、实心=已置顶（`state-warn-primary`），并用 `aria-pressed` / `data-on` 同步状态。
+
+官方行是带 `onClick`（展开/折叠）的 `div`，本身还是拖动把手，所以按钮上对 `pointerdown` / `mousedown` / `click` 都做 `stopPropagation`：按图钉不展开、不折叠、不开始拖动、不开行菜单。
+
+按钮被 React 重建时会被丢掉，所以 `syncRowPins()` 由 body 的 `MutationObserver`（childList）加 prefs / workspaces 订阅驱动，做幂等同步：按钮不在组里就接到组尾，`data-state` 与偏好不符就重画图标与文案。行整体被重建时旧按钮随旧节点一起消失，新行由下一轮补挂——不必（也不该）主动去删脱离 DOM 的节点，那需要额外一次全域扫描却换不到什么。显示/隐藏本身是纯 CSS，所以不需要监听 `class` 属性——只有结构性重建才需要补挂，而那是 childList。选择器一律用属性前缀匹配（`[class*="rowActions"]`），不碰官方 CSS Modules 的 hash 类名，生产构建下依然成立。
 
 ## 面板筛选框
 

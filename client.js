@@ -488,9 +488,10 @@ window.__ModuleLoader__.load({
 .wsm-repath-toggle{margin-top:2px}
 .wsm-repath-note{font-size:11px;color:var(--dsw-alias-label-secondary);margin-top:2px}
 .wsm-repath-actions{display:flex;justify-content:flex-end;gap:6px;margin-top:10px}
-.wsm-sidebar-pin{width:16px;height:20px;flex:none;display:inline-flex;align-items:center;justify-content:center;margin-left:2px;padding:0;border:0;border-radius:4px;background:transparent;color:var(--dsw-alias-state-warn-primary);cursor:pointer}
-.wsm-sidebar-pin:hover{background:var(--dsw-alias-border-l1)}
-.wsm-sidebar-pin:active{background:var(--dsw-alias-border-l2)}
+.wsm-sidebar-pin{flex:none;display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;margin:-4px;padding:0;border:0;border-radius:var(--dsw-radius-xs,4px);background:transparent;color:var(--dsw-alias-label-tertiary);cursor:pointer}
+.wsm-sidebar-pin:focus-visible{outline-offset:-2px}
+.wsm-sidebar-pin[data-on="true"]{color:var(--dsw-alias-state-warn-primary)}
+@media (hover:hover){.wsm-sidebar-pin:hover{color:var(--dsw-alias-label-primary)}.wsm-sidebar-pin[data-on="true"]:hover{color:var(--dsw-alias-state-warn-primary)}}
 .wsm-list{flex:1;min-height:0;overflow:auto;padding:4px 6px}
 .wsm-empty{padding:18px 8px;text-align:center;font-size:12px;color:var(--dsw-alias-label-secondary)}
 .wsm-row{position:relative;display:flex;align-items:center;gap:4px;padding:3px 4px 3px 2px;border-radius:6px}
@@ -757,60 +758,93 @@ window.__ModuleLoader__.load({
           }
         }, 'workspace-manager: reconcile')
 
-        // ---------------------------------------------------- pin markers
-        // Official sidebar rows mark pinned *sessions* only; pinned workspaces
-        // would be invisible outside the panel. Workspace rows carry a stable
-        // hook — `data-row-key="workspace:<id>"` on the project row (Ungrouped
-        // has no id and affects no one) — so a tiny badge span is inserted into
-        // the real official row, ahead of its action buttons. React may rebuild
-        // rows at any time: the MutationObserver re-syncs idempotently (badge
-        // state is a pure function of prefs ∩ current rows), so a pass that
-        // changes nothing also stops the event loop.
-        const PIN_BADGE_ATTR = 'data-wsm-pin-badge'
-        function syncPinnedBadges() {
+        // ------------------------------------------------------- row pin button
+        // Official project rows carry a stable hook — `data-row-key=
+        // "workspace:<id>"` (the Ungrouped bucket has an empty key and is
+        // skipped) — and their trailing controls live in one `rowActions`
+        // group that the shipped CSS only shows while the row is hovered (or
+        // its menu is open; on a touch device it stays out, except while the
+        // row is collapsed). Every workspace row gets the same treatment: a pin
+        // button at the end of that group, so it appears at the same moment as
+        // the ⋮ menu and the new-session button and shares their metrics,
+        // instead of sitting on the row as a permanent badge.
+        //
+        // It is appended after the official buttons rather than ahead of them:
+        // the shipped pair keeps its exact position, and the pin lands on the
+        // row's right edge — where the state it reports belongs.
+        //
+        // The button is live in both directions: unpinned → pins the row,
+        // pinned → unpins it. Neither direction needs the manager panel.
+        //
+        // React owns those nodes and may rebuild the row (or the whole action
+        // group) at any moment, so the sync is idempotent and derived only from
+        // prefs ∩ current rows: put the button back at the end of the group
+        // when React dropped it, repaint it when the pin flag flipped. A pass
+        // that finds everything in place touches nothing.
+        const PIN_BUTTON_ATTR = 'data-wsm-pin-button'
+        const PIN_SVG_FILLED =
+          '<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true"><path d="M16 9V4h1c.55 0 1-.45 1-1s-.45-1-1-1H7c-.55 0-1 .45-1 1s.45 1 1 1h1v5c0 1.66-1.34 3-3 3v2h6v7l1 1 1-1v-7h6v-2c-1.66 0-3-1.34-3-3z"/></svg>'
+        const PIN_SVG_OUTLINE =
+          '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M16 9V4h1c.55 0 1-.45 1-1s-.45-1-1-1H7c-.55 0-1 .45-1 1s.45 1 1 1h1v5c0 1.66-1.34 3-3 3v2h6v7l1 1 1-1v-7h6v-2c-1.66 0-3-1.34-3-3z"/></svg>'
+
+        function paintPinButton(button, workspaceId, isPinned) {
+          const tr = t()
+          button.setAttribute('data-on', isPinned ? 'true' : 'false')
+          button.setAttribute('aria-pressed', isPinned ? 'true' : 'false')
+          button.title = isPinned ? tr('unpin') : tr('pin')
+          button.setAttribute('aria-label', isPinned ? tr('unpin') : tr('pin'))
+          button.setAttribute('data-workspace', workspaceId)
+          // Only swap the glyph when the state actually changed: repainting an
+          // unchanged icon would throw away the <svg> node on every pass.
+          if (button.getAttribute('data-state') !== (isPinned ? 'on' : 'off')) {
+            button.setAttribute('data-state', isPinned ? 'on' : 'off')
+            button.innerHTML = isPinned ? PIN_SVG_FILLED : PIN_SVG_OUTLINE
+          }
+        }
+
+        function makePinButton(workspaceId, isPinned) {
+          const button = document.createElement('button')
+          button.type = 'button'
+          button.setAttribute(PIN_BUTTON_ATTR, '')
+          button.className = 'wsm-sidebar-pin'
+          paintPinButton(button, workspaceId, isPinned)
+          // The official row is a div with onClick (expand/collapse) that is
+          // also its drag handle. The press must not bubble: no expand, no
+          // collapse, no menu.
+          const swallow = (event) => event.stopPropagation()
+          button.addEventListener('pointerdown', swallow)
+          button.addEventListener('mousedown', swallow)
+          button.addEventListener('click', (event) => {
+            event.preventDefault()
+            event.stopPropagation()
+            const id = button.getAttribute('data-workspace')
+            if (id) togglePin(id)
+          })
+          return button
+        }
+
+        function syncRowPins() {
           const pinned = prefs.get().pinned
-          if (!Array.isArray(pinned) || pinned.length === 0) {
-            document.querySelectorAll(`[${PIN_BADGE_ATTR}]`).forEach((badge) => badge.remove())
-            return
-          }
-          const pinnedSet = new Set(pinned)
-          const rows = document.querySelectorAll('[data-row-key^="workspace:"]')
-          for (const row of rows) {
+          const pinnedSet = new Set(Array.isArray(pinned) ? pinned : [])
+          for (const row of document.querySelectorAll('[data-row-key^="workspace:"]')) {
             const id = row.getAttribute('data-row-key').slice('workspace:'.length)
-            const wanted = pinnedSet.has(id)
-            const existing = row.querySelector(`[${PIN_BADGE_ATTR}]`)
-            if (wanted && !existing) {
-              // A real button, not a decorative badge: the pin in the sidebar
-              // toggles the pin itself, so unpinning never requires opening the
-              // manager panel. It is inserted ahead of the official action
-              // group, so on hover it shifts aside and lines up with the two
-              // official buttons instead of covering them.
-              const badge = document.createElement('button')
-              badge.type = 'button'
-              badge.setAttribute(PIN_BADGE_ATTR, '')
-              badge.className = 'wsm-sidebar-pin'
-              badge.title = t()('unpin')
-              badge.setAttribute('aria-label', t()('unpin'))
-              badge.innerHTML =
-                '<svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor" aria-hidden="true"><path d="M16 9V4h1c.55 0 1-.45 1-1s-.45-1-1-1H7c-.55 0-1 .45-1 1s.45 1 1 1h1v5c0 1.66-1.34 3-3 3v2h6v7l1 1 1-1v-7h6v-2c-1.66 0-3-1.34-3-3z"/></svg>'
-              // The official project row is a div with onClick (expand/collapse)
-              // and may itself be draggable. The pin press must not bubble: no
-              // expand, no row drag starting under the pointer.
-              const swallow = (event) => event.stopPropagation()
-              badge.addEventListener('pointerdown', swallow)
-              badge.addEventListener('mousedown', swallow)
-              badge.addEventListener('click', (event) => {
-                event.preventDefault()
-                event.stopPropagation()
-                togglePin(id)
-              })
-              const actions = row.querySelector('[class*="rowActions"]')
-              if (actions && actions.parentElement === row) row.insertBefore(badge, actions)
-              else row.appendChild(badge)
-            } else if (!wanted && existing) {
-              existing.remove()
+            if (!id) continue
+            // The action group is a direct child span of the project row; its
+            // class name is CSS-Modules hashed, so match on the prefix.
+            const actions = row.querySelector('[class*="rowActions"]')
+            if (!actions || actions.parentElement !== row) continue
+            const isPinned = pinnedSet.has(id)
+            const button = row.querySelector(`[${PIN_BUTTON_ATTR}]`)
+            if (!button) {
+              actions.appendChild(makePinButton(id, isPinned))
+              continue
             }
+            if (actions.lastElementChild !== button) actions.appendChild(button)
+            paintPinButton(button, id, isPinned)
           }
+          // No sweep over detached nodes: a button lives inside the row it was
+          // put in, so a row React discarded takes its button with it. All this
+          // pass owes is that every *live* workspace row carries one.
         }
 
         ctx.effect(() => {
@@ -820,12 +854,15 @@ window.__ModuleLoader__.load({
             timer = setTimeout(() => {
               timer = undefined
               try {
-                syncPinnedBadges()
+                syncRowPins()
               } catch {
                 /* the official DOM can be mid-flight; the next pass recovers */
               }
             }, delay)
           }
+          // Showing the group is pure CSS (`:hover` / `menuOpen` / touch), so
+          // no attribute watching is needed: the button simply rides along.
+          // Only structural changes can drop it, and those are childList.
           const observer = new MutationObserver(() => schedule(120))
           observer.observe(document.body, { childList: true, subtree: true })
           const offPrefs = prefs.subscribe(() => schedule(0))
@@ -834,11 +871,11 @@ window.__ModuleLoader__.load({
           return () => {
             observer.disconnect()
             if (timer !== undefined) clearTimeout(timer)
-            document.querySelectorAll(`[${PIN_BADGE_ATTR}]`).forEach((badge) => badge.remove())
+            document.querySelectorAll(`[${PIN_BUTTON_ATTR}]`).forEach((button) => button.remove())
             offPrefs()
             offWorkspaces()
           }
-        }, 'workspace-manager: pin badges')
+        }, 'workspace-manager: row pin buttons')
 
         ctx.effect(() => ctx.locale.register(NS, DICT), 'workspace-manager: locale')
 
