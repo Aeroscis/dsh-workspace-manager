@@ -51,6 +51,7 @@ window.__ModuleLoader__.load({
         sortNow: '一键整理',
         pin: '置顶',
         unpin: '取消置顶',
+        pinned: '已置顶',
         drag: '拖动调整顺序',
         remove: '移除',
         cancel: '取消',
@@ -104,6 +105,7 @@ window.__ModuleLoader__.load({
         sortNow: 'Sort now',
         pin: 'Pin',
         unpin: 'Unpin',
+        pinned: 'Pinned',
         drag: 'Drag to reorder',
         remove: 'Remove',
         cancel: 'Cancel',
@@ -492,6 +494,14 @@ window.__ModuleLoader__.load({
 .wsm-sidebar-pin:focus-visible{outline-offset:-2px}
 .wsm-sidebar-pin[data-on="true"]{color:var(--dsw-alias-state-warn-primary)}
 @media (hover:hover){.wsm-sidebar-pin:hover{color:var(--dsw-alias-label-primary)}.wsm-sidebar-pin[data-on="true"]:hover{color:var(--dsw-alias-state-warn-primary)}}
+/* The mark rides the project row's own flex gap, so no extra margin: the row
+   already spaces its children, and a margin here would drift from the official
+   rhythm. Sized like the official session-row indicator (16x20). */
+.wsm-pin-rest{flex:none;display:inline-flex;align-items:center;justify-content:center;width:16px;height:20px;padding:0;color:var(--dsw-alias-state-warn-primary)}
+@media (hover:hover){[data-row-key^="workspace:"]:hover .wsm-pin-rest,[data-row-key^="workspace:"][class*="menuOpen"] .wsm-pin-rest{display:none}}
+/* Touch: no hover, so the official group stays visible on an expanded row and
+   the pin there already shows the state; only a collapsed row needs the mark. */
+@media (hover:none){[data-row-key^="workspace:"][aria-expanded="true"] .wsm-pin-rest{display:none}}
 .wsm-list{flex:1;min-height:0;overflow:auto;padding:4px 6px}
 .wsm-empty{padding:18px 8px;text-align:center;font-size:12px;color:var(--dsw-alias-label-secondary)}
 .wsm-row{position:relative;display:flex;align-items:center;gap:4px;padding:3px 4px 3px 2px;border-radius:6px}
@@ -763,29 +773,38 @@ window.__ModuleLoader__.load({
         // "workspace:<id>"` (the Ungrouped bucket has an empty key and is
         // skipped) — and their trailing controls live in one `rowActions`
         // group that the shipped CSS only shows while the row is hovered (or
-        // its menu is open; on a touch device it stays out, except while the
-        // row is collapsed). Every workspace row gets the same treatment: a pin
-        // button at the end of that group, so it appears at the same moment as
-        // the ⋮ menu and the new-session button and shares their metrics,
-        // instead of sitting on the row as a permanent badge.
+        // its menu is open). Two pieces are mounted into every workspace row:
         //
-        // It is appended after the official buttons rather than ahead of them:
-        // the shipped pair keeps its exact position, and the pin lands on the
-        // row's right edge — where the state it reports belongs.
+        // 1. `rest` — a 16×20 state mark inserted *ahead* of `rowActions`,
+        //    exactly where the official session rows keep their own
+        //    `PinnedIndicator`. It sits outside the hover-only group, so a
+        //    pinned workspace reads as pinned with the pointer elsewhere.
+        //    Decorative like its official counterpart (`role="img"` + label):
+        //    the plugin's CSS hides it while the row is hovered or its menu is
+        //    open, which is the moment the group appears and the clickable pin
+        //    takes over — so it must not be a click target that vanishes under
+        //    the pointer.
         //
-        // The button is live in both directions: unpinned → pins the row,
-        // pinned → unpins it. Neither direction needs the manager panel.
+        // 2. `button` — a pin control at the *head* of `rowActions`, so on
+        //    hover it appears left of the official ⋮ menu and new-session
+        //    button rather than after them. Unpinned rows get it too: that is
+        //    the only in-row way to pin without opening the panel.
         //
-        // React owns those nodes and may rebuild the row (or the whole action
-        // group) at any moment, so the sync is idempotent and derived only from
-        // prefs ∩ current rows: put the button back at the end of the group
-        // when React dropped it, repaint it when the pin flag flipped. A pass
-        // that finds everything in place touches nothing.
+        // Both pieces are live in both directions and both go through
+        // `togglePin`.
+        //
+        // React rebuilds those nodes at will, so the sync is idempotent and
+        // derived only from prefs ∩ current rows: re-mount what is missing,
+        // repaint what changed, drop the rest mark of rows that are no longer
+        // pinned. A pass that finds everything in place touches nothing.
         const PIN_BUTTON_ATTR = 'data-wsm-pin-button'
+        const PIN_REST_ATTR = 'data-wsm-pin-rest'
         const PIN_SVG_FILLED =
           '<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true"><path d="M16 9V4h1c.55 0 1-.45 1-1s-.45-1-1-1H7c-.55 0-1 .45-1 1s.45 1 1 1h1v5c0 1.66-1.34 3-3 3v2h6v7l1 1 1-1v-7h6v-2c-1.66 0-3-1.34-3-3z"/></svg>'
         const PIN_SVG_OUTLINE =
           '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M16 9V4h1c.55 0 1-.45 1-1s-.45-1-1-1H7c-.55 0-1 .45-1 1s.45 1 1 1h1v5c0 1.66-1.34 3-3 3v2h6v7l1 1 1-1v-7h6v-2c-1.66 0-3-1.34-3-3z"/></svg>'
+        const PIN_SVG_MARK =
+          '<svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor" aria-hidden="true"><path d="M16 9V4h1c.55 0 1-.45 1-1s-.45-1-1-1H7c-.55 0-1 .45-1 1s.45 1 1 1h1v5c0 1.66-1.34 3-3 3v2h6v7l1 1 1-1v-7h6v-2c-1.66 0-3-1.34-3-3z"/></svg>'
 
         function paintPinButton(button, workspaceId, isPinned) {
           const tr = t()
@@ -802,25 +821,45 @@ window.__ModuleLoader__.load({
           }
         }
 
+        // The official row is a div with onClick (expand/collapse) that is also
+        // its drag handle. Any press on our controls must not bubble: no
+        // expand, no collapse, no menu.
+        function bindPinPress(element) {
+          const swallow = (event) => event.stopPropagation()
+          element.addEventListener('pointerdown', swallow)
+          element.addEventListener('mousedown', swallow)
+          element.addEventListener('click', (event) => {
+            event.preventDefault()
+            event.stopPropagation()
+            const id = element.getAttribute('data-workspace')
+            if (id) togglePin(id)
+          })
+        }
+
         function makePinButton(workspaceId, isPinned) {
           const button = document.createElement('button')
           button.type = 'button'
           button.setAttribute(PIN_BUTTON_ATTR, '')
           button.className = 'wsm-sidebar-pin'
           paintPinButton(button, workspaceId, isPinned)
-          // The official row is a div with onClick (expand/collapse) that is
-          // also its drag handle. The press must not bubble: no expand, no
-          // collapse, no menu.
-          const swallow = (event) => event.stopPropagation()
-          button.addEventListener('pointerdown', swallow)
-          button.addEventListener('mousedown', swallow)
-          button.addEventListener('click', (event) => {
-            event.preventDefault()
-            event.stopPropagation()
-            const id = button.getAttribute('data-workspace')
-            if (id) togglePin(id)
-          })
+          bindPinPress(button)
           return button
+        }
+
+        function makePinRest(workspaceId) {
+          const mark = document.createElement('span')
+          mark.setAttribute(PIN_REST_ATTR, '')
+          mark.setAttribute('data-workspace', workspaceId)
+          mark.className = 'wsm-pin-rest'
+          mark.innerHTML = PIN_SVG_MARK
+          // Decorative, mirroring the official `PinnedIndicator`: the pinned
+          // state is already carried by the row's position and by the hover
+          // pin's tooltip, and a vanishing click target would be a trap.
+          mark.setAttribute('role', 'img')
+          const label = t()('pinned')
+          mark.title = label
+          mark.setAttribute('aria-label', label)
+          return mark
         }
 
         function syncRowPins() {
@@ -834,17 +873,33 @@ window.__ModuleLoader__.load({
             const actions = row.querySelector('[class*="rowActions"]')
             if (!actions || actions.parentElement !== row) continue
             const isPinned = pinnedSet.has(id)
-            const button = row.querySelector(`[${PIN_BUTTON_ATTR}]`)
+
+            // State mark: only pinned rows carry one, and it lives ahead of the
+            // group so it stays visible while the group is collapsed.
+            let rest = row.querySelector(`[${PIN_REST_ATTR}]`)
+            if (isPinned) {
+              if (!rest) {
+                row.insertBefore(makePinRest(id), actions)
+              } else if (rest.nextElementSibling !== actions) {
+                row.insertBefore(rest, actions)
+              }
+            } else if (rest) {
+              rest.remove()
+            }
+
+            // Hover control: first child of the group, so it lands left of the
+            // official buttons. Unpinned rows get it too.
+            let button = row.querySelector(`[${PIN_BUTTON_ATTR}]`)
             if (!button) {
-              actions.appendChild(makePinButton(id, isPinned))
+              actions.insertBefore(makePinButton(id, isPinned), actions.firstChild)
               continue
             }
-            if (actions.lastElementChild !== button) actions.appendChild(button)
+            if (actions.firstElementChild !== button) actions.insertBefore(button, actions.firstChild)
             paintPinButton(button, id, isPinned)
           }
-          // No sweep over detached nodes: a button lives inside the row it was
-          // put in, so a row React discarded takes its button with it. All this
-          // pass owes is that every *live* workspace row carries one.
+          // No sweep over detached nodes: both pieces live inside the row they
+          // were put in, so a row React discarded takes them with it. All this
+          // pass owes is that every *live* workspace row is correct.
         }
 
         ctx.effect(() => {

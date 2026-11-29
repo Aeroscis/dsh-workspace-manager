@@ -8,16 +8,19 @@
  * runs the real source through them. Nothing is copied out of client.js.
  *
  * What is locked here:
- *   - every workspace row gets a button, pinned or not (the button is the only
- *     way to pin from the sidebar);
- *   - the button trails the official action group, so the shipped buttons keep
- *     their position;
+ *   - the hover control leads the official action group, so it appears left of
+ *     the ⋮ menu and new-session button rather than after them;
+ *   - every workspace row gets that control, pinned or not (it is the only
+ *     in-row way to pin);
+ *   - only pinned rows carry the always-visible state mark, and it sits ahead
+ *     of the group — outside the hover-only container — so the state survives
+ *     with the pointer elsewhere;
  *   - the Ungrouped bucket (empty row key) is left alone;
- *   - a pass that changes nothing reuses the same node and does not repaint;
- *   - clicking toggles through `togglePin` in both directions;
+ *   - a pass that changes nothing reuses the same nodes and does not repaint;
+ *   - clicking the control toggles through `togglePin` in both directions;
  *   - the press never reaches the row (no expand/collapse, no row drag);
- *   - React rebuilding the action group gets the button back, and a rebuilt row
- *     gets its own button.
+ *   - React rebuilding the action group gets the control back in front of it,
+ *     and a rebuilt row gets its own pair.
  */
 import assert from 'node:assert/strict'
 import vm from 'node:vm'
@@ -66,6 +69,12 @@ class StubElement {
   get lastElementChild() {
     return this.children[this.children.length - 1] ?? null
   }
+  get nextElementSibling() {
+    const siblings = this.parentElement?.children
+    if (!siblings) return null
+    const at = siblings.indexOf(this)
+    return at < 0 ? null : (siblings[at + 1] ?? null)
+  }
   setAttribute(name, value) {
     this.attributes[name] = String(value)
   }
@@ -78,6 +87,13 @@ class StubElement {
   appendChild(child) {
     child.parentElement = this
     this.children.push(child)
+    return child
+  }
+  insertBefore(child, reference) {
+    child.parentElement = this
+    const at = reference ? this.children.indexOf(reference) : -1
+    if (at < 0) this.children.push(child)
+    else this.children.splice(at, 0, child)
     return child
   }
   removeChild(child) {
@@ -173,11 +189,12 @@ function buildHarness(pinnedIds) {
   const sandbox = {
     document,
     prefs,
-    t: () => (key) => ({ pin: '置顶', unpin: '取消置顶' })[key] ?? key,
+    t: () => (key) =>
+      ({ pin: '置顶', unpin: '取消置顶', pinned: '已置顶' })[key] ?? key,
     togglePin,
   }
   vm.runInNewContext(
-    `${source.slice(start, end)}\nthis.__pin = { syncRowPins, PIN_BUTTON_ATTR }`,
+    `${source.slice(start, end)}\nthis.__pin = { syncRowPins, PIN_BUTTON_ATTR, PIN_REST_ATTR }`,
     sandbox,
   )
   return { ...sandbox.__pin, addRow, prefs, body, getPinned: () => pinned }
@@ -190,8 +207,9 @@ const pinnedRow = harness.addRow('ws-pinned')
 const ungrouped = harness.addRow('')
 harness.syncRowPins()
 
-const { PIN_BUTTON_ATTR } = harness
+const { PIN_BUTTON_ATTR, PIN_REST_ATTR } = harness
 const buttonOf = (scope) => scope.querySelector(`[${PIN_BUTTON_ATTR}]`)
+const restOf = (scope) => scope.querySelector(`[${PIN_REST_ATTR}]`)
 
 const freeButton = buttonOf(free.row)
 const pinnedButton = buttonOf(pinnedRow.row)
@@ -199,9 +217,23 @@ assert.ok(freeButton, 'an unpinned row also gets a button: it is the only in-row
 assert.ok(pinnedButton, 'a pinned row gets a button')
 assert.equal(buttonOf(ungrouped.row), null, 'the Ungrouped bucket has no workspace id and is skipped')
 
+// Hover control: heads the official group, so it lands left of the shipped
+// ⋮ menu and new-session button instead of after them.
 assert.equal(freeButton.parentElement, free.actions, 'the button lives in the official action group')
-assert.equal(free.actions.lastElementChild, freeButton, 'the button trails the group, so the shipped buttons never move')
+assert.equal(free.actions.firstElementChild, freeButton, 'the button leads the group, before the official buttons')
 assert.equal(free.actions.children.length, 3, 'two official buttons plus the pin')
+assert.notEqual(free.actions.children[1], freeButton, 'the pin is not after the official buttons')
+
+// State mark: only the pinned row carries one, it sits ahead of the group so it
+// survives the group being collapsed, and it is decorative.
+const pinnedRest = restOf(pinnedRow.row)
+assert.ok(pinnedRest, 'a pinned row carries the always-visible state mark')
+assert.equal(restOf(free.row), null, 'an unpinned row has no state mark')
+assert.equal(pinnedRest.parentElement, pinnedRow.row, 'the mark is a child of the row, not of the hover group')
+assert.equal(pinnedRest.nextElementSibling, pinnedRow.actions, 'the mark sits directly ahead of the action group')
+assert.equal(pinnedRest.getAttribute('role'), 'img', 'the mark is decorative, like the official PinnedIndicator')
+assert.equal(pinnedRest.title, '已置顶')
+assert.equal(pinnedRest.listeners.click, undefined, 'the mark is not a click target')
 
 assert.equal(freeButton.getAttribute('data-on'), 'false')
 assert.equal(freeButton.getAttribute('aria-pressed'), 'false')
@@ -225,10 +257,12 @@ assert.deepEqual(harness.getPinned(), ['ws-pinned', 'ws-free'])
 harness.syncRowPins()
 assert.equal(freeButton.getAttribute('data-on'), 'true', 'the state repaints after pinning')
 assert.equal(freeButton.title, '取消置顶')
+assert.ok(restOf(free.row), 'pinning adds the state mark: it must show without hovering')
 press(pinnedButton)
 assert.deepEqual(harness.getPinned(), ['ws-free'])
 harness.syncRowPins()
 assert.equal(pinnedButton.getAttribute('data-on'), 'false')
+assert.equal(restOf(pinnedRow.row), null, 'unpinning removes the state mark')
 
 // The press must not reach the row: that row click expands/collapses and is
 // also the drag handle.
@@ -248,7 +282,8 @@ press(buttonOf(free.row))
 harness.syncRowPins()
 assert.deepEqual(harness.getPinned(), ['ws-free'])
 
-// React rebuilt the action group: the button is re-mounted in the new group.
+// React rebuilt the action group: the button is re-mounted in the new group,
+// still ahead of the official buttons, and the state mark stays ahead of it.
 const rebuiltGroup = new StubElement('span')
 rebuiltGroup.className = '_Rows_rowActions_rebuilt'
 rebuiltGroup.appendChild(new StubElement('button'))
@@ -258,13 +293,15 @@ harness.syncRowPins()
 const restored = buttonOf(free.row)
 assert.ok(restored, 'the button is re-mounted when the action group is rebuilt')
 assert.equal(restored.parentElement, rebuiltGroup)
-assert.equal(rebuiltGroup.lastElementChild, restored)
+assert.equal(rebuiltGroup.firstElementChild, restored, 'the re-mounted button still leads the group')
+assert.equal(restOf(free.row).nextElementSibling, rebuiltGroup, 'the state mark still sits ahead of the new group')
 
-// React rebuilt the whole row: the new node gets its own button.
+// React rebuilt the whole row: the new node gets its own pair.
 const replacement = harness.addRow('ws-free')
 free.row.remove()
 harness.syncRowPins()
 assert.ok(buttonOf(replacement.row), 'a rebuilt row gets its own button')
+assert.ok(restOf(replacement.row), 'a rebuilt row gets its own state mark')
 assert.equal(
   buttonOf(replacement.row).getAttribute('data-on'),
   'true',
