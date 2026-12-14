@@ -26,11 +26,17 @@
         "name": "sessionController",
         "members": [
           "create",
-          "cancel",
-          "canOpenWorkspacePath",
-          "openWorkspacePath"
+          "cancel"
         ],
-        "why": "lib/relocate.js 打开会话所在目录；lib/actions.js 在文件管理器里打开工作区"
+        "why": "lib/relocate.js 迁移时建新会话、取消旧会话的回合"
+      },
+      {
+        "name": "desktopFiles",
+        "members": [
+          "canOpen",
+          "open"
+        ],
+        "why": "lib/actions.js 在宿主文件管理器里打开工作区目录（0.2.3-alpha.3 起；更早的宿主退回 sessionController.openWorkspacePath，代码里两条都留着）"
       },
       {
         "name": "sessions",
@@ -70,15 +76,17 @@
       }
     ],
     "packages": [
-      "dsh-session",
+      "dsh-session-store",
       "dsh-workspace",
-      "dsh-api-workspace-controller"
+      "dsh-api-workspace-controller",
+      "dsh-api-workspace-files"
     ],
     "providerPackages": [
       "dsh-host-webserver",
       "dsh-workspace",
       "dsh-api-session-controller",
-      "dsh-session",
+      "dsh-session-store",
+      "dsh-api-workspace-files",
       "dsh-agent",
       "dsh-session-query",
       "dsh-agent-preset-registry",
@@ -131,7 +139,7 @@
     ],
     "providerPackages": [
       "dsh-api-workspace-controller",
-      "dsh-session",
+      "dsh-session-store",
       "dsh-client-ui-renderer",
       "dsh-client-locale"
     ]

@@ -4,6 +4,18 @@
 
 发布渠道：npm [`@aeroscis/dsh-workspace-manager`](https://www.npmjs.com/package/@aeroscis/dsh-workspace-manager) · 源码 <https://github.com/Aeroscis/dsh-workspace-manager>
 
+## [0.5.4] - 2026-12-14
+
+### 兼容：DSH 0.3.0
+
+- **范围放宽到 0.3.x**：`engines.dsh` 与 peer 加 `^0.3.0-0`；`dsh-baseline.json` 推进到 0.3.0-rc.1。
+  `scripts/check-release.mjs` 的断言从「必须拒载 0.3.0-rc.1」改成「覆盖 0.3.x、拒载 0.4」。
+- **「在文件管理器中打开」换宿主接口**：优先 `ctx.desktopFiles.canOpen()` / `open({ path }, signal)`，
+  旧宿主退回 `sessionController.canOpenWorkspacePath` / `openWorkspacePath`。
+  路径没有宿主映射、或目录已不存在时返回可读的失败原因（实测删掉目录后立即返回
+  `path open failed`，不卡住、不崩溃）。
+- 在 0.3.0-rc.1 上实测：打开目录、「运行中」计数、侧栏图钉与面板布局。
+
 ## [0.5.3] - 2026-11-30
 
 ### 变更
