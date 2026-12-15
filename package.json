@@ -20,8 +20,7 @@
     "locale/*.json",
     "icon.svg",
     "README.md",
-    "LICENSE",
-    "docs"
+    "LICENSE"
   ],
   "keywords": [
     "dsh",

@@ -66,8 +66,6 @@ npm test        # 活动判定、自动上浮的收敛、拖动几何、迁移�
 npm run check   # 发布形态自检 + 测试 + 打包预览
 ```
 
-实现说明（面板入口、顺序写入、自动上浮的两趟规则、拖动几何、测试切块方式）见 [docs/DESIGN.md](docs/DESIGN.md)。内部设计文档，与使用无关。
-
 ## 更新日志
 
 见 [CHANGELOG.md](CHANGELOG.md)。
