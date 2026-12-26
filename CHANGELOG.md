@@ -4,6 +4,43 @@
 
 发布渠道：npm [`@aeroscis/dsh-workspace-manager`](https://www.npmjs.com/package/@aeroscis/dsh-workspace-manager) · 源码 <https://github.com/Aeroscis/dsh-workspace-manager>
 
+## [0.7.0] - 2026-12-27
+
+### 新增
+
+- **把会话移动到其它工作区**：每个工作区行新增「移动会话」按钮（⇄）。点击后列出该工作区的可见普通会话，
+  每条会话选择一个目标工作区后点「移动」即可。只列出非空白、非 subagent/side、未归档的会话，
+  顺序与工作区账目一致。
+- **宿主端点**：新增 `POST /dsh-workspace-manager/api/move-session`（`lib/move-session.js`、`lib/routes.js`）。
+  DSH 0.4 没有官方跨工作区移动接口，宿主执行 `source.detachSession` → `target.attachSession`，
+  目标挂入失败时回滚恢复原归属；只改工作区账目（会话进入目标工作区首位），
+  不改会话日志、cwd、跟随的环境、置顶或归档状态；运行中的会话不会被中断。
+- **客户端**：新增内联 `MoveSessionsDialog`、`movableSessions` 可见性筛选与移动图标；
+  行工具栏新增第五个图标，内容默认宽度同步加宽。README、插件描述与 `dsh-surfaces.json` 说明已更新。
+- **测试**：新增 `test/move-session.test.mjs`（成功、错误回滚、回滚失败、提交后报错、参数校验）与
+  `test/move-sessions-rule.test.mjs`（可见会话筛选），并加入 `npm test`。在 DSH 0.4.0-rc.1 上全套测试通过。
+
+## [0.6.0] - 2026-12-27
+
+### 兼容：DSH 0.4.0-rc.1（工作区环境模型）
+
+- **`engines.dsh` 改为 `^0.4.0-rc.1`**（peer 依赖同步），覆盖 0.4.x（含预发布版），拒绝更早的 0.3 与下一个大版本 0.5。
+- **目录改从默认环境读取**：0.4 的工作区记录不再带 `path`，改为 `defaultEnvironmentId` + `environments` 表。
+  `lib/actions.js` 用 `workspaceRegistry.environments.mainDirectory(defaultEnvironmentId)` 打开工作区目录；
+  `lib/relocate.js` 的 probe 同样从默认环境读取当前路径。
+- **路径迁移改为原地更新环境资源**：`environments.setResources(defaultEnvironmentId, resources)` 把主目录换成新路径并保留其余目录；
+  工作区 id、标题、会话账目与侧栏排序位全部保持不变，不再删除旧工作区、新建记录、迁移置顶 id。
+  0.4 允许多个工作区共用同一主目录，因此不再把「目标路径已被其他工作区注册」当成冲突。
+- **会话复刻改用 0.4 官方接口**：`agents.create()` 在 0.4 拒绝 `seed` 等历史输入；改为
+  `sessionQuery.observeSession()` 读旧会话 → `ReadonlySessionData.fork(childId, { at, meta: { cwd } })` 造子会话数据 →
+  `agents.createFromData()` 发布 Agent → 挂进同一个工作区。仍在目标目录的会话原样保留；
+  其余旧会话归档（`stopActivity: true`）并移出工作区账目；一条都没留下时在新路径开一条空会话。
+- **客户端**：结果卡新增「工作区记录保持不变」；仍优先按官方侧栏属性 `data-sidebar-workspace-header` 定位标题行，
+  旧类名兜底保留。
+- 同步更新 `test/relocate.test.mjs`（假宿主覆盖 rebind、搬目录 + 复刻、原会话保留、不带对话、环境写入失败回滚）、
+  `test/open.test.mjs` 夹具、`dsh-surfaces.json` 与 `scripts/check-release.mjs` 的版本断言。
+  在 0.4.0-rc.1 上全部测试通过。
+
 ## [0.5.4] - 2026-12-14
 
 ### 兼容：DSH 0.3.0

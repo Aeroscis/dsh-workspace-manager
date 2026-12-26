@@ -1,7 +1,7 @@
 {
   "name": "@aeroscis/dsh-workspace-manager",
-  "version": "0.5.4",
-  "description": "Workspace order, cleanup and path relocation for DeepSeek Harness: auto-rise the active workspace, pin, one-click sort, remove empty workspaces, relocate a workspace's folder with its conversations carried over. 工作区管理：活动项目自动上浮、置顶、一键整理、清理空工作区、工作区路径迁移（可连文件夹与对话一起搬）。",
+  "version": "0.7.0",
+  "description": "Workspace order, cleanup, path relocation and session moves for DeepSeek Harness: auto-rise the active workspace, pin, one-click sort, remove empty workspaces, relocate a workspace's folder with its conversations carried over, move sessions to another workspace. 工作区管理：活动项目自动上浮、置顶、一键整理、清理空工作区、工作区路径迁移（可连文件夹与对话一起搬）、会话移动到其它工作区。",
   "type": "module",
   "main": "index.js",
   "exports": {
@@ -45,13 +45,13 @@
   },
   "engines": {
     "node": "^22.19.0 || >=24.0.0",
-    "dsh": "^0.2.1-0 || ^0.2.2-0 || ^0.3.0-0"
+    "dsh": "^0.4.0-rc.1"
   },
   "peerDependencies": {
-    "@deepseek-ai/dsh": "^0.2.1-0 || ^0.2.2-0 || ^0.3.0-0",
-    "@deepseek-ai/dsh-api-workspace-controller": "^0.2.1-0 || ^0.2.2-0 || ^0.3.0-0",
-    "@deepseek-ai/dsh-client-ui-session": "^0.2.1-0 || ^0.2.2-0 || ^0.3.0-0",
-    "@deepseek-ai/dsh-client-ui-workspace": "^0.2.1-0 || ^0.2.2-0 || ^0.3.0-0"
+    "@deepseek-ai/dsh": "^0.4.0-rc.1",
+    "@deepseek-ai/dsh-api-workspace-controller": "^0.4.0-rc.1",
+    "@deepseek-ai/dsh-client-ui-session": "^0.4.0-rc.1",
+    "@deepseek-ai/dsh-client-ui-workspace": "^0.4.0-rc.1"
   },
   "peerDependenciesMeta": {
     "@deepseek-ai/dsh": {
@@ -68,7 +68,7 @@
     }
   },
   "scripts": {
-    "test": "node test/activity.test.mjs && node test/sort-rule.test.mjs && node test/drag-geometry.test.mjs && node test/relocate.test.mjs && node test/open.test.mjs && node test/panel-width.test.mjs && node test/row-pin.test.mjs && node test/compat-rules.test.mjs",
+    "test": "node test/activity.test.mjs && node test/sort-rule.test.mjs && node test/drag-geometry.test.mjs && node test/relocate.test.mjs && node test/open.test.mjs && node test/panel-width.test.mjs && node test/row-pin.test.mjs && node test/move-session.test.mjs && node test/move-sessions-rule.test.mjs && node test/compat-rules.test.mjs",
     "check": "node scripts/check-release.mjs && npm test && npm pack --dry-run",
     "compat": "node scripts/compat-probe.mjs",
     "compat:baseline": "node scripts/compat-probe.mjs --write-baseline"
