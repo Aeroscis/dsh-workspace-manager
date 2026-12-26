@@ -60,6 +60,20 @@ const BASELINE_FILE = path.join(REPO_ROOT, 'dsh-baseline.json')
 const normalize = (value) => value.replaceAll('\\', '/').replace(/^\.\//, '')
 
 /**
+ * 新一些的 Desktop 安装把运行时放在归档里的 `dsh/` 子目录
+ * （`dsh/node_modules/@deepseek-ai/dsh/package.json`），而不是归档的
+ * `node_modules/`。这里找出那个前缀，并把之后读取的所有相对路径都按
+ * 去掉前缀后的归档根解析；老布局返回空串，行为不变。
+ */
+function detectRootPrefix(names) {
+  const marker = 'node_modules/@deepseek-ai/dsh/package.json'
+  const candidates = names.filter((name) => name === marker || name.endsWith(`/${marker}`))
+  candidates.sort((left, right) => left.length - right.length)
+  const hit = candidates[0]
+  return hit === undefined ? '' : hit.slice(0, hit.length - marker.length)
+}
+
+/**
  * app.asar 是 Electron 归档格式：头部 8 字节，随后是一段 pickle 包裹的 JSON 目录，
  * 文件内容按 offset 排在 4 字节对齐之后的位置。这里只读目录和按需读文件。
  */
@@ -85,14 +99,25 @@ function openAsar(asarPath) {
   }
   walk(directory, '')
 
+  const prefix = detectRootPrefix([...index.keys()])
+  const relative = new Map()
+  for (const [name, entry] of index) {
+    if (prefix === '' || name.startsWith(prefix))
+      relative.set(prefix === '' ? name : name.slice(prefix.length), entry)
+  }
+  const relOf = (value) => {
+    const normalized = normalize(value)
+    return prefix !== '' && normalized.startsWith(prefix) ? normalized.slice(prefix.length) : normalized
+  }
+
   return {
     kind: 'asar',
     path: asarPath,
-    describe: asarPath,
-    indices: [...index.keys()],
-    has: (relative) => index.has(normalize(relative)),
-    read(relative) {
-      const entry = index.get(normalize(relative))
+    describe: prefix === '' ? asarPath : `${asarPath}（运行时根 ${prefix}）`,
+    indices: [...relative.keys()],
+    has: (value) => relative.has(relOf(value)),
+    read(value) {
+      const entry = relative.get(relOf(value))
       if (entry === undefined) return undefined
       const buffer = Buffer.alloc(entry.size)
       fs.readSync(fd, buffer, 0, entry.size, baseOffset + entry.offset)
@@ -120,16 +145,26 @@ function openDirectory(rootPath) {
   }
   walk('')
 
-  const set = new Set(files.map(normalize))
+  const prefix = detectRootPrefix(files.map(normalize))
+  const set = new Set()
+  for (const file of files) {
+    const name = normalize(file)
+    if (prefix === '' || name.startsWith(prefix))
+      set.add(prefix === '' ? name : name.slice(prefix.length))
+  }
+  const relOf = (value) => {
+    const normalized = normalize(value)
+    return prefix !== '' && normalized.startsWith(prefix) ? normalized.slice(prefix.length) : normalized
+  }
   return {
     kind: 'directory',
     path: rootPath,
-    describe: rootPath,
+    describe: prefix === '' ? rootPath : `${rootPath}（运行时根 ${prefix}）`,
     indices: [...set],
-    has: (relative) => set.has(normalize(relative)),
-    read(relative) {
+    has: (value) => set.has(relOf(value)),
+    read(value) {
       try {
-        return fs.readFileSync(path.join(rootPath, relative), 'utf8')
+        return fs.readFileSync(path.join(rootPath, relOf(value)), 'utf8')
       } catch {
         return undefined
       }
@@ -275,7 +310,9 @@ function extractPackage(host, packageName, wanted, entryRelative) {
     .update(`${host.describe}\u0000${packageName}\u0000${selected.join('\u0000')}`)
     .digest('hex')
     .slice(0, 12)
-  const target = path.join(os.tmpdir(), 'dsh-compat-probe', key, packageName)
+  // Keep the node_modules layout so requireFromAnchors(target/package.json)
+  // can resolve the extracted package by name (semver, acorn).
+  const target = path.join(os.tmpdir(), 'dsh-compat-probe', key, 'node_modules', packageName)
   const marker = path.join(target, '.complete')
 
   if (!fs.existsSync(marker)) {

@@ -3,9 +3,9 @@
  *
  * Everything is exercised with a fake Context — the real services only exist
  * inside a running DSH, and the interesting behaviour is which service wins
- * (0.3.x `desktopFiles` first, 0.2.x `sessionController` as the fallback), the
- * optional-service degradation, and the "signal is mandatory" contract both
- * openers share.
+ * (0.4 `desktopFiles` first, `sessionController` as the legacy fallback), the
+ * optional-service degradation, how the directory is read from the workspace's
+ * default environment, and the "signal is mandatory" contract both openers share.
  */
 import assert from 'node:assert/strict'
 import { canOpenPath, openPathInFileManager, openWorkspaceDirectory } from '../lib/actions.js'
@@ -17,7 +17,17 @@ function fakeCtx({ controller, files, workspace } = {}) {
       if (name === 'sessionController') return controller
       if (name === 'workspaceRegistry') {
         if (workspace === undefined) return undefined
-        return { get: (id) => (id === workspace.id ? workspace : undefined) }
+        return {
+          get: (id) => (id === workspace.id ? workspace : undefined),
+          environments: {
+            mainDirectory: (environmentId) => {
+              if (environmentId !== workspace.defaultEnvironmentId) {
+                throw new Error(`environment ${environmentId} not found`)
+              }
+              return workspace.path
+            },
+          },
+        }
       }
       return undefined
     },
@@ -41,7 +51,7 @@ assert.equal(
 assert.equal(canOpenPath(fakeCtx({ controller: { canOpenWorkspacePath: () => true } })), true)
 assert.equal(canOpenPath(fakeCtx({ controller: { canOpenWorkspacePath: () => false } })), false)
 
-// 0.3.x：desktopFiles.canOpen() 说了算，且优先于旧的 sessionController。
+// 0.4：desktopFiles.canOpen() 说了算，且优先于旧的 sessionController。
 assert.equal(canOpenPath(fakeCtx({ files: { canOpen: () => true, open: async () => ({ opened: true }) } })), true)
 assert.equal(
   canOpenPath(fakeCtx({
@@ -70,7 +80,7 @@ assert.equal(
 assert.deepEqual(await openPathInFileManager(fakeCtx(), '   '), { opened: false, message: '路径为空' })
 assert.equal((await openPathInFileManager(fakeCtx(), 'D:/proj')).opened, false, 'no service → not opened')
 
-// 0.3.x：desktopFiles.open({ path }, signal)。
+// 0.4：desktopFiles.open({ path }, signal)。
 {
   const calls = []
   const ctx = fakeCtx({
@@ -165,12 +175,15 @@ assert.equal((await openPathInFileManager(fakeCtx(), 'D:/proj')).opened, false, 
 // -------------------------------------------------------- open by workspace
 assert.equal((await openWorkspaceDirectory(fakeCtx(), '  ')).code, 'badRequest')
 assert.equal((await openWorkspaceDirectory(fakeCtx(), 'w1')).code, 'fs', 'no registry → fs error')
-assert.equal((await openWorkspaceDirectory(fakeCtx({ workspace: { id: 'w1', path: '/p' } }), 'w2')).code, 'notFound')
+assert.equal(
+  (await openWorkspaceDirectory(fakeCtx({ workspace: { id: 'w1', defaultEnvironmentId: 'env1', path: '/p' } }), 'w2')).code,
+  'notFound',
+)
 
 {
   const opened = []
   const ctx = fakeCtx({
-    workspace: { id: 'w1', path: 'D:/projects/app' },
+    workspace: { id: 'w1', defaultEnvironmentId: 'env1', path: 'D:/projects/app' },
     controller: {
       async openWorkspacePath(request) {
         opened.push(request.path)
@@ -188,7 +201,7 @@ assert.equal((await openWorkspaceDirectory(fakeCtx({ workspace: { id: 'w1', path
 
 {
   const ctx = fakeCtx({
-    workspace: { id: 'w1', path: 'D:/projects/app' },
+    workspace: { id: 'w1', defaultEnvironmentId: 'env1', path: 'D:/projects/app' },
     controller: {
       async openWorkspacePath() {
         throw new Error('desktop unavailable')

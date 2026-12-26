@@ -4,6 +4,27 @@
 
 发布渠道：npm [`@aeroscis/dsh-workspace-manager`](https://www.npmjs.com/package/@aeroscis/dsh-workspace-manager) · 源码 <https://github.com/Aeroscis/dsh-workspace-manager>
 
+## [0.6.0] - 2026-12-27
+
+### 兼容：DSH 0.4.0-rc.1（工作区环境模型）
+
+- **`engines.dsh` 改为 `^0.4.0-rc.1`**（peer 依赖同步），覆盖 0.4.x（含预发布版），拒绝更早的 0.3 与下一个大版本 0.5。
+- **目录改从默认环境读取**：0.4 的工作区记录不再带 `path`，改为 `defaultEnvironmentId` + `environments` 表。
+  `lib/actions.js` 用 `workspaceRegistry.environments.mainDirectory(defaultEnvironmentId)` 打开工作区目录；
+  `lib/relocate.js` 的 probe 同样从默认环境读取当前路径。
+- **路径迁移改为原地更新环境资源**：`environments.setResources(defaultEnvironmentId, resources)` 把主目录换成新路径并保留其余目录；
+  工作区 id、标题、会话账目与侧栏排序位全部保持不变，不再删除旧工作区、新建记录、迁移置顶 id。
+  0.4 允许多个工作区共用同一主目录，因此不再把「目标路径已被其他工作区注册」当成冲突。
+- **会话复刻改用 0.4 官方接口**：`agents.create()` 在 0.4 拒绝 `seed` 等历史输入；改为
+  `sessionQuery.observeSession()` 读旧会话 → `ReadonlySessionData.fork(childId, { at, meta: { cwd } })` 造子会话数据 →
+  `agents.createFromData()` 发布 Agent → 挂进同一个工作区。仍在目标目录的会话原样保留；
+  其余旧会话归档（`stopActivity: true`）并移出工作区账目；一条都没留下时在新路径开一条空会话。
+- **客户端**：结果卡新增「工作区记录保持不变」；仍优先按官方侧栏属性 `data-sidebar-workspace-header` 定位标题行，
+  旧类名兜底保留。
+- 同步更新 `test/relocate.test.mjs`（假宿主覆盖 rebind、搬目录 + 复刻、原会话保留、不带对话、环境写入失败回滚）、
+  `test/open.test.mjs` 夹具、`dsh-surfaces.json` 与 `scripts/check-release.mjs` 的版本断言。
+  在 0.4.0-rc.1 上全部测试通过。
+
 ## [0.5.4] - 2026-12-14
 
 ### 兼容：DSH 0.3.0

@@ -14,10 +14,12 @@
  *   ctx.workspaces.delete(workspaceId)                            (removes the registration only)
  *
  * Path relocation works through the Host half (index.js + lib/): moving the
- * folder, re-registering the workspace entry and carrying conversations over
- * need Node (fs, session seeds, the official workspace registry). The row
- * action opens an inline dialog; the probe result decides whether "move the
- * folder too" is offered or the dialog degrades to a plain rebind.
+ * folder, updating the workspace's default environment and carrying
+ * conversations over need Node (fs, session forks, the official workspace
+ * registry). DSH 0.4 keeps the workspace id and its order: relocation updates
+ * the default environment's resources in place. The row action opens an
+ * inline dialog; the probe result decides whether "move the folder too" is
+ * offered or the dialog degrades to a plain rebind.
  *
  * Every row carries a drag handle on its left edge; dragging it resolves a
  * drop index from the row rectangles and then writes the whole desired order
@@ -88,10 +90,11 @@ window.__ModuleLoader__.load({
         repathMovedRename: '文件夹：已搬移',
         repathMovedCopy: '文件夹：已跨盘复制（旧目录可能残留，见日志）',
         repathNotMoved: '仅登记路径已更新，文件夹未搬动',
-        repathAttached: '会话：{n} 条已在目标目录，直接挂回新节点（id 不变）',
+        repathAttached: '会话：{n} 条已在目标目录，保留原记录（id 不变）',
         repathCarried: '会话：{n} 条已复刻历史并迁到新路径',
         repathPlainCreated: '已在新路径开一条空会话',
         repathArchived: '旧会话：{n} 条已归档',
+        repathWorkspaceKept: '工作区记录：保持不变（id、排序与置顶均保留）',
         repathOrderKept: '排序位：已保持',
         repathOrderLost: '排序位：未能保持，可在面板手动整理',
         repathResultOk: '知道了',
@@ -142,10 +145,11 @@ window.__ModuleLoader__.load({
         repathMovedRename: 'Folder: moved',
         repathMovedCopy: 'Folder: copied across volumes (the old copy may remain; see logs)',
         repathNotMoved: 'Only the registered path changed; the folder did not move',
-        repathAttached: 'Sessions: {n} already at the target, re-attached as-is (same ids)',
+        repathAttached: 'Sessions: {n} already at the target, kept as-is (same ids)',
         repathCarried: 'Sessions: {n} replanted with their history at the new path',
         repathPlainCreated: 'A fresh empty session opened at the new path',
         repathArchived: 'Old sessions: {n} archived',
+        repathWorkspaceKept: 'Workspace: unchanged (same id, order and pin kept)',
         repathOrderKept: 'Sidebar position: kept',
         repathOrderLost: 'Sidebar position: not kept; tidy it up manually',
         repathResultOk: 'OK',
@@ -569,7 +573,9 @@ window.__ModuleLoader__.load({
     // of the button, dropping below it. Width is the user's choice when they
     // dragged the right edge, otherwise the content-based default.
     function measure(anchorRect, widthOverride) {
-      const header = document.querySelector('[class*="sectionHeader"]')
+      const header =
+        document.querySelector('[data-sidebar-workspace-header]') ??
+        document.querySelector('[class*="sectionHeader"]')
       const rootRect = header?.parentElement?.getBoundingClientRect()
       const headerRect = header?.getBoundingClientRect()
       const width = clampPanelWidth(
@@ -1048,7 +1054,9 @@ window.__ModuleLoader__.load({
         // while there is spare room, and when it does not, the row is left
         // exactly as shipped. The fit is measured after inserting (see below).
         function syncLauncher() {
-          const header = document.querySelector('[class*="sectionHeader"]')
+          const header =
+            document.querySelector('[data-sidebar-workspace-header]') ??
+            document.querySelector('[class*="sectionHeader"]')
           const slot = header?.querySelector('[class*="searchSlot"]')
           if (!header || !slot || header.clientWidth <= 0) {
             removeLauncher()
@@ -1527,15 +1535,7 @@ window.__ModuleLoader__.load({
                 throw reason
               }
               setReloc(null)
-              // The workspace id changed with the record; keep the pin state
-              // attached to the workspace, not to a stale id.
-              const current = prefs.get()
-              if (current.pinned.includes(workspaceId) && typeof result.newWorkspaceId === 'string') {
-                prefs.set({
-                  ...current,
-                  pinned: current.pinned.map((id) => (id === workspaceId ? result.newWorkspaceId : id)),
-                })
-              }
+              // DSH 0.4 keeps the workspace id, so pins and order need no remapping.
               setRelocResult(result)
             })
 
@@ -2057,6 +2057,7 @@ window.__ModuleLoader__.load({
                     { className: 'wsm-repath-note' },
                     relocResult.orderKept ? tr('repathOrderKept') : tr('repathOrderLost'),
                   ),
+                  h('div', { className: 'wsm-repath-note' }, tr('repathWorkspaceKept')),
                   h(
                     'div',
                     { className: 'wsm-confirm-actions' },
