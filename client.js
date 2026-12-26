@@ -1,13 +1,12 @@
 /**
  * Workspace Manager — browser half.
  *
- * Entry point: the launcher button is a real child of the official workspaces
- * panel header, inserted in the free space between the section title and the
- * search field. Because it sits in that flex row it scrolls, slides and
- * collapses together with the dock, exactly like the shipped buttons; nothing
- * is positioned with coordinates. The shipped action group (width-locked to
- * two buttons) is left untouched. The popover itself renders in the
- * shell.overlay slot and follows the button.
+ * Entry point: the launcher button is registered in the official
+ * "sidebar.workspaces.header.action" slot, so the workspaces panel renders it
+ * beside its own header controls with the shipped button styling. It needs no
+ * DOM injection, no MutationObserver and no width probing, and it keeps
+ * working when a theme restyles or replaces the header's search field. The
+ * popover itself renders in the shell.overlay slot and follows the button.
  *
  * Ordering uses only official Client APIs:
  *   ctx.workspaces.insertBefore(workspaceId, beforeWorkspaceId)   (Host-persisted order)
@@ -406,9 +405,8 @@ window.__ModuleLoader__.load({
     }
 
     // ----------------------------------------------------------------- icons
-    // The manager button is a DOM node inside the official header rather than a
-    // React element, so its icon ships as markup: the sync pass can rebuild the
-    // node whenever the official row is replaced.
+    // The manager button renders in an official list slot; its icon ships as
+    // static markup and is set once through dangerouslySetInnerHTML.
     const MANAGE_ICON_SVG =
       '<svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor" fill-rule="evenodd" aria-hidden="true">' +
       '<path d="M14.8 8L11.9 10.25L11.4 13.89L8 12.5L4.6 13.89L4.1 10.25L1.2 8L4.1 5.75L4.6 2.11L8 3.5L11.4 2.11L11.9 5.75Z' +
@@ -537,7 +535,7 @@ window.__ModuleLoader__.load({
 
     // ------------------------------------------------------------------ css
     const CSS = `
-.wsm-launcher{flex:none;width:28px;height:28px;margin-left:auto;display:inline-flex;align-items:center;justify-content:center;padding:0;border:0;border-radius:var(--dsw-radius-sm,6px);background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer}
+.wsm-launcher{flex:none;width:28px;height:28px;margin-left:0;display:inline-flex;align-items:center;justify-content:center;padding:0;border:0;border-radius:var(--dsw-radius-sm,6px);background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer}
 .wsm-launcher:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}
 .wsm-launcher[data-active="true"]{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-brand-primary)}
 .wsm-card{position:fixed;z-index:901;display:flex;flex-direction:column;overflow:hidden;color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-layer-1);border:1px solid var(--dsw-alias-border-l2);border-radius:12px;box-shadow:0 16px 40px rgba(0,0,0,.34);font-size:13px;line-height:1.45;pointer-events:auto}
@@ -1053,166 +1051,43 @@ window.__ModuleLoader__.load({
         }
 
         // ---------------------------------------------------------- launcher
-        // The button is a plain DOM node in the official header row (React
-        // rebuilds that row at will, so the sync pass re-inserts it). It lives
-        // between the section title and the search field because that is where
-        // the shipped layout keeps free space: the search slot owns the
-        // free-space margin, and the button takes that margin over while it is
-        // mounted. Animations, scrolling and the dock's own shift therefore
-        // carry the button along with the official controls — no coordinates.
-        let launcherNode = null
-        let launcherSlot = null
-        let launcherSuppressedWidth = -1
-        let launcherRemeasure = false
-        let launcherTimer
-        let launcherHeader = null
-        let launcherResizer = null
-        let launcherClassObserver = null
-        let launcherPaintKey = ''
-
-        function removeLauncher() {
-          if (launcherSlot) {
-            launcherSlot.style.marginLeft = ''
-            launcherSlot = null
-          }
-          if (launcherNode) {
-            launcherNode.remove()
-            launcherNode = null
-          }
-          launcherPaintKey = ''
-        }
-
-        function paintLauncher() {
-          if (!launcherNode) return
-          const open = panel.get().open === true
-          const label = t()(open ? 'close' : 'open')
-          const key = `${open}|${label}`
-          if (key === launcherPaintKey) return
-          launcherPaintKey = key
-          launcherNode.dataset.active = open ? 'true' : 'false'
-          launcherNode.setAttribute('aria-expanded', open ? 'true' : 'false')
-          launcherNode.setAttribute('aria-label', label)
-          launcherNode.title = label
-        }
-
-        function createLauncherNode() {
-          const node = document.createElement('button')
-          node.type = 'button'
-          node.setAttribute(LAUNCHER_ATTR, '')
-          node.className = 'wsm-launcher'
-          node.innerHTML = MANAGE_ICON_SVG
-          // The row itself handles presses; the button's must not reach it.
-          const swallow = (event) => event.stopPropagation()
-          node.addEventListener('pointerdown', swallow)
-          node.addEventListener('mousedown', swallow)
-          node.addEventListener('click', (event) => {
+        // The button is an entry of the official workspace header action slot
+        // ("sidebar.workspaces.header.action"). The workspaces panel renders it
+        // in its header action cluster with the same 28px button treatment as
+        // its own controls, so it stays in the flex row, follows the dock on
+        // resize/collapse, survives React re-renders, and does not depend on
+        // the search field keeping its shipped shape (custom themes hide or
+        // replace that field, which is what broke the old DOM insertion).
+        // The popover anchors on this button through LAUNCHER_ATTR.
+        function LauncherButton() {
+          const tr = useTranslate()
+          const open = useStore(panel).open === true
+          const label = tr(open ? 'close' : 'open')
+          const onClick = (event) => {
             event.preventDefault()
             event.stopPropagation()
             if (panel.get().open) {
               panel.set({ open: false })
               return
             }
-            const rect = node.getBoundingClientRect()
+            const rect = event.currentTarget.getBoundingClientRect()
             panel.set({
               open: true,
               anchor: { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom },
             })
+          }
+          return h('button', {
+            type: 'button',
+            className: 'wsm-launcher',
+            [LAUNCHER_ATTR]: '',
+            'data-active': open ? 'true' : 'false',
+            'aria-expanded': open ? 'true' : 'false',
+            'aria-label': label,
+            title: label,
+            onClick,
+            onPointerDown: (event) => event.stopPropagation(),
+            dangerouslySetInnerHTML: { __html: MANAGE_ICON_SVG },
           })
-          return node
-        }
-
-        function watchLauncherHeader(header) {
-          if (launcherHeader === header) return
-          launcherResizer?.disconnect()
-          launcherClassObserver?.disconnect()
-          launcherHeader = header
-          // Expanding the search replaces the row's shape (searchSlotExpanded /
-          // headerActionsHidden) through class names only — no childList
-          // mutation, so the row is watched directly.
-          launcherClassObserver = new MutationObserver(() => scheduleLauncher(0))
-          launcherClassObserver.observe(header, {
-            attributes: true,
-            subtree: true,
-            attributeFilter: ['class'],
-          })
-          if (typeof ResizeObserver !== 'function') return
-          launcherResizer = new ResizeObserver(() => {
-            launcherSuppressedWidth = -1
-            launcherRemeasure = true
-            scheduleLauncher(0)
-          })
-          launcherResizer.observe(header)
-        }
-
-        // The header clips (`overflow:hidden`): the third control only fits
-        // while there is spare room, and when it does not, the row is left
-        // exactly as shipped. The fit is measured after inserting (see below).
-        function syncLauncher() {
-          const header =
-            document.querySelector('[data-sidebar-workspace-header]') ??
-            document.querySelector('[class*="sectionHeader"]')
-          const slot = header?.querySelector('[class*="searchSlot"]')
-          if (!header || !slot || header.clientWidth <= 0) {
-            removeLauncher()
-            return
-          }
-          watchLauncherHeader(header)
-          // Searching replaces the whole row; the rail layout has no title gap.
-          if (header.querySelector('[class*="searchSlotExpanded"]')) {
-            removeLauncher()
-            return
-          }
-          if (launcherSuppressedWidth >= 0 && launcherSuppressedWidth === header.clientWidth) {
-            removeLauncher()
-            return
-          }
-          // Already in place: only the state label can have changed. Re-checking
-          // the fit here would force a synchronous layout on every mutation of
-          // the page (the panel's own row list included) — so it is only redone
-          // when the column width actually changed.
-          const attached =
-            launcherNode !== null && launcherNode.parentElement === header && launcherNode.nextSibling === slot
-          if (attached && !launcherRemeasure) {
-            paintLauncher()
-            return
-          }
-          if (!attached) {
-            if (!launcherNode) launcherNode = createLauncherNode()
-            // React may drop the node or reorder the row at any time.
-            header.insertBefore(launcherNode, slot)
-            launcherSlot = slot
-            slot.style.marginLeft = '0'
-          }
-          launcherSuppressedWidth = -1
-          launcherRemeasure = false
-          paintLauncher()
-          // `overflow:hidden` + `justify-content:flex-end` means content too
-          // wide is clipped on the LEFT and `scrollWidth` never grows, so the
-          // squeeze is measured instead: the search slot shrinks below its 28px
-          // cap first, then the section label is pushed out of the row.
-          const headerRect = header.getBoundingClientRect()
-          const slotRect = slot.getBoundingClientRect()
-          const label = header.querySelector('[class*="sectionLabel"]')
-          const labelRect = label?.getBoundingClientRect()
-          const squeezed =
-            slotRect.width < 27 ||
-            (labelRect !== undefined && labelRect.width > 0 && labelRect.left < headerRect.left - 0.5)
-          if (squeezed) {
-            launcherSuppressedWidth = header.clientWidth
-            removeLauncher()
-          }
-        }
-
-        function scheduleLauncher(delay) {
-          if (launcherTimer !== undefined) return
-          launcherTimer = setTimeout(() => {
-            launcherTimer = undefined
-            try {
-              syncLauncher()
-            } catch {
-              /* the official DOM can be mid-flight; the next pass recovers */
-            }
-          }, delay)
         }
 
         // ------------------------------------------------------------ surface
@@ -2344,39 +2219,14 @@ window.__ModuleLoader__.load({
           )
         }
 
-        // The popover is the only React surface left in the overlay slot; the
-        // launcher lives in the official header (see syncLauncher). Closing on
-        // an outside press is done with a listener instead of a full-screen
+        // The popover renders in the overlay slot; the launcher is a separate
+        // entry in the official header action slot (see LauncherButton). Closing
+        // on an outside press is done with a listener instead of a full-screen
         // backdrop, so the header button itself stays clickable and toggles.
         function Surface() {
           const open = useStore(panel)
           return open.open ? h(Panel) : null
         }
-
-        ctx.effect(() => {
-          const observer = new MutationObserver(() => scheduleLauncher(60))
-          observer.observe(document.body, { childList: true, subtree: true })
-          const onResize = () => {
-            launcherSuppressedWidth = -1
-            launcherRemeasure = true
-            scheduleLauncher(0)
-          }
-          window.addEventListener('resize', onResize)
-          const offPanel = panel.subscribe(() => scheduleLauncher(0))
-          scheduleLauncher(0)
-          return () => {
-            observer.disconnect()
-            window.removeEventListener('resize', onResize)
-            if (launcherTimer !== undefined) clearTimeout(launcherTimer)
-            offPanel()
-            launcherResizer?.disconnect()
-            launcherResizer = null
-            launcherClassObserver?.disconnect()
-            launcherClassObserver = null
-            launcherHeader = null
-            removeLauncher()
-          }
-        }, 'workspace-manager: launcher')
 
         ctx.effect(() => {
           // HMR re-executes this bundle while the document persists: overwrite
@@ -2389,6 +2239,17 @@ window.__ModuleLoader__.load({
             style.remove()
           }
         }, 'workspace-manager: styles')
+
+        ctx.slots.inject('sidebar.workspaces.header.action', () =>
+          ctx.slots.register(
+            {
+              name: 'sidebar.workspaces.header.action',
+              id: 'workspace-manager',
+              order: 60,
+            },
+            LauncherButton,
+          ),
+        )
 
         ctx.slots.inject('shell.overlay', () =>
           ctx.slots.register(

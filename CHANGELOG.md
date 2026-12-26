@@ -4,6 +4,14 @@
 
 发布渠道：npm [`@aeroscis/dsh-workspace-manager`](https://www.npmjs.com/package/@aeroscis/dsh-workspace-manager) · 源码 <https://github.com/Aeroscis/dsh-workspace-manager>
 
+## [0.7.1] - 2026-12-28
+
+### 修复
+
+- **侧栏「工作区管理」启动图标在自定义侧栏主题下消失**：旧实现把启动按钮作为外来节点直接插进官方「工作区」标题行，并用官方 `.searchSlot` 的宽度判断是否「挤不下」。`dsh-claude-style` 的独立搜索布局会把官方 `.searchSlot` 改成 `position:absolute; width:1px; opacity:0` 的隐藏节点，插件因此误判被挤压并永久抑制按钮（记录下来的标题行宽度不变，按钮便不再回来）。
+- **改用官方插槽**：启动按钮现在注册在 `sidebar.workspaces.header.action`（`LauncherButton`），由工作区面板在官方的标题行动作区里按同款 28px 按钮渲染，与视图选项、添加工作区按钮排在一起；移除对标题行 DOM 的注入、`MutationObserver`、`ResizeObserver` 与宽度抑制逻辑，也不再依赖搜索框的 DOM 形状。`dsh-surfaces.json` 与 `dsh-baseline.json` 同步登记该插槽。
+- **测试**：新增 `test/launcher-slot.test.mjs`，校验启动按钮的插槽注册、无障碍状态与「不再探测 `searchSlot` / 注入标题行 DOM」的约束。
+
 ## [0.7.0] - 2026-12-27
 
 ### 新增

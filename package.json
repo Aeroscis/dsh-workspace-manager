@@ -1,6 +1,6 @@
 {
   "name": "@aeroscis/dsh-workspace-manager",
-  "version": "0.7.0",
+  "version": "0.7.1",
   "description": "Workspace order, cleanup, path relocation and session moves for DeepSeek Harness: auto-rise the active workspace, pin, one-click sort, remove empty workspaces, relocate a workspace's folder with its conversations carried over, move sessions to another workspace. 工作区管理：活动项目自动上浮、置顶、一键整理、清理空工作区、工作区路径迁移（可连文件夹与对话一起搬）、会话移动到其它工作区。",
   "type": "module",
   "main": "index.js",
@@ -68,7 +68,7 @@
     }
   },
   "scripts": {
-    "test": "node test/activity.test.mjs && node test/sort-rule.test.mjs && node test/drag-geometry.test.mjs && node test/relocate.test.mjs && node test/open.test.mjs && node test/panel-width.test.mjs && node test/row-pin.test.mjs && node test/move-session.test.mjs && node test/move-sessions-rule.test.mjs && node test/compat-rules.test.mjs",
+    "test": "node test/activity.test.mjs && node test/sort-rule.test.mjs && node test/drag-geometry.test.mjs && node test/relocate.test.mjs && node test/open.test.mjs && node test/panel-width.test.mjs && node test/row-pin.test.mjs && node test/move-session.test.mjs && node test/move-sessions-rule.test.mjs && node test/launcher-slot.test.mjs && node test/compat-rules.test.mjs",
     "check": "node scripts/check-release.mjs && npm test && npm pack --dry-run",
     "compat": "node scripts/compat-probe.mjs",
     "compat:baseline": "node scripts/compat-probe.mjs --write-baseline"

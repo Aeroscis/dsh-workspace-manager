@@ -123,7 +123,7 @@
           "inject",
           "register"
         ],
-        "why": "client.js 注册 shell.overlay 面板"
+        "why": "client.js 通过 sidebar.workspaces.header.action 注册标题行启动按钮，通过 shell.overlay 注册管理面板"
       },
       {
         "name": "locale",
@@ -136,6 +136,7 @@
       }
     ],
     "slots": [
+      "sidebar.workspaces.header.action",
       "shell.overlay"
     ],
     "packages": [
