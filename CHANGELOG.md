@@ -4,7 +4,7 @@
 
 发布渠道：npm [`@aeroscis/dsh-workspace-manager`](https://www.npmjs.com/package/@aeroscis/dsh-workspace-manager) · 源码 <https://github.com/Aeroscis/dsh-workspace-manager>
 
-## [Unreleased]
+## [0.5.5] - 2026-12-28
 
 ### 兼容：DSH 0.4.0
 
