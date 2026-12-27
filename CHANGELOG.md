@@ -4,6 +4,15 @@
 
 发布渠道：npm [`@aeroscis/dsh-workspace-manager`](https://www.npmjs.com/package/@aeroscis/dsh-workspace-manager) · 源码 <https://github.com/Aeroscis/dsh-workspace-manager>
 
+## [Unreleased]
+
+### 兼容：DSH 0.4.0
+
+- **适配工作区存储 v3**：0.4 的宿主 `Workspace` 不再有 `.path`，主目录统一改读 `workspaceRegistry.environments.mainDirectory(defaultEnvironmentId)`；旧宿主仍回退 `workspace.path`。路径迁移的预检、冲突提示与「打开目录」同步改用主目录。
+- **0.4 上的路径迁移改为原地更新默认环境**：搬移或重绑通过 `environments.setResources` 替换主目录并保留其余环境资源，工作区 id、排序与会话账目不变；环境更新失败仍把搬走的目录回滚。旧宿主保留新建记录、删旧记录与插回原位的编排（并修正排序位保留时机）。
+- **历史接续适配 0.4 会话数据接口**：优先用 `ReadonlySessionData.fork` 生成带继承标记的子会话，再交给 `agents.createFromData`（取消旧会话的回合与归档行为不变，归档后从工作区账目移出）；旧宿主继续走种子 + `agents.create`。空工作区占位会话在 0.4 上通过 `sessionController.create({ workspaceId })` 直接落到目标工作区。
+- `dsh-surfaces.json` 补声明 `workspaceRegistry.environments` 与 `agents.createFromData`，兼容基线推进到 0.4.0-rc.1；`scripts/check-release.mjs` 的范围断言同步覆盖 0.4.x、拒绝 0.5。
+
 ## [0.5.4] - 2026-12-14
 
 ### 兼容：DSH 0.3.0
