@@ -18,13 +18,42 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
   buildSeed,
+  completedPrefixBoundary,
   isInsideRoot,
   moveDirectory,
   occupied,
   pathsEqual,
   rollbackMove,
   validateName,
+  workspaceDirectory,
 } from '../lib/relocate.js'
+
+// ------------------------------------------------------- workspaceDirectory
+{
+  const v3Registry = {
+    environments: {
+      mainDirectory(id) {
+        assert.equal(id, 'env-1')
+        return 'D:/new/app'
+      },
+    },
+  }
+  assert.equal(
+    workspaceDirectory(v3Registry, { id: 'w1', defaultEnvironmentId: 'env-1' }),
+    'D:/new/app',
+    'v3 workspaces resolve their main directory from the default environment',
+  )
+  assert.equal(
+    workspaceDirectory({}, { id: 'w1', path: 'D:/old/app' }),
+    'D:/old/app',
+    'old hosts still fall back to workspace.path',
+  )
+  assert.throws(
+    () => workspaceDirectory({ environments: {} }, { id: 'w1', defaultEnvironmentId: 'env-1' }),
+    /无法确定工作区目录/,
+    'a v3-shaped workspace with no mainDirectory does not silently become undefined',
+  )
+}
 
 // ------------------------------------------------------------- validateName
 if (process.platform === 'win32') {
@@ -132,6 +161,17 @@ assert.equal(
     { type: 'turn/end', seq: 2 },
   ]),
   undefined,
+)
+
+// The standalone tail after a completed turn stops at the next step as well.
+assert.equal(
+  completedPrefixBoundary([
+    { type: 'turn/start', seq: 0 },
+    { type: 'step/start', seq: 1 },
+    { type: 'turn/end', seq: 2 },
+    { type: 'step/start', seq: 3 },
+  ]),
+  2,
 )
 
 console.log('relocate core: ok')

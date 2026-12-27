@@ -29,7 +29,7 @@ const REPOS = [
   'dsh-workspace-manager',
   'dsh-temptask',
   'dsh-run-deck',
-  'dsh-task-orchestrator',
+  'dsh-pmo',
 ]
 
 /** 结论到严重度，用来在多仓库之间取最严重的那个。 */

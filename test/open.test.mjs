@@ -10,14 +10,17 @@
 import assert from 'node:assert/strict'
 import { canOpenPath, openPathInFileManager, openWorkspaceDirectory } from '../lib/actions.js'
 
-function fakeCtx({ controller, files, workspace } = {}) {
+function fakeCtx({ controller, files, workspace, environments } = {}) {
   return {
     get(name) {
       if (name === 'desktopFiles') return files
       if (name === 'sessionController') return controller
       if (name === 'workspaceRegistry') {
-        if (workspace === undefined) return undefined
-        return { get: (id) => (id === workspace.id ? workspace : undefined) }
+        if (workspace === undefined && environments === undefined) return undefined
+        return {
+          get: (id) => (id === workspace?.id ? workspace : undefined),
+          ...(environments === undefined ? {} : { environments }),
+        }
       }
       return undefined
     },
@@ -200,6 +203,49 @@ assert.equal((await openWorkspaceDirectory(fakeCtx({ workspace: { id: 'w1', path
     code: 'fs',
     message: 'desktop unavailable',
   })
+}
+
+// DSH 0.4: Workspace entities have no `.path`; the directory comes from the
+// default environment of the registry.
+{
+  const opened = []
+  const ctx = fakeCtx({
+    workspace: { id: 'w1', defaultEnvironmentId: 'env-1', title: 'app', sessionIds: [] },
+    environments: {
+      mainDirectory(id) {
+        assert.equal(id, 'env-1')
+        return 'D:/moved/app'
+      },
+    },
+    controller: {
+      async openWorkspacePath(request) {
+        opened.push(request.path)
+        return { opened: true }
+      },
+    },
+  })
+  assert.deepEqual(await openWorkspaceDirectory(ctx, 'w1'), {
+    ok: true,
+    opened: true,
+    path: 'D:/moved/app',
+  })
+  assert.deepEqual(opened, ['D:/moved/app'], 'v3 resolves through environments.mainDirectory')
+}
+
+{
+  const ctx = fakeCtx({
+    workspace: { id: 'w1', defaultEnvironmentId: 'env-missing', title: 'app' },
+    environments: {
+      mainDirectory() {
+        throw new Error('no environment has the id')
+      },
+    },
+    controller: { async openWorkspacePath() { return { opened: true } } },
+  })
+  const result = await openWorkspaceDirectory(ctx, 'w1')
+  assert.equal(result.ok, false)
+  assert.equal(result.code, 'fs')
+  assert.match(result.message, /environment/)
 }
 
 console.log('host actions: ok')

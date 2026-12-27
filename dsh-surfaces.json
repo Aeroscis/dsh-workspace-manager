@@ -18,9 +18,10 @@
           "delete",
           "resolveByPath",
           "insertBefore",
-          "archiveSession"
+          "archiveSession",
+          "environments"
         ],
-        "why": "lib/relocate.js 的路径迁移：读记录、查占用、建新记录、删旧记录、按位置插回、归档旧会话"
+        "why": "lib/relocate.js 的路径迁移：读记录、查占用、建新记录、删旧记录、按位置插回、归档旧会话；0.4 通过 environments.mainDirectory 读主目录、environments.setResources 原地更新目录（嵌套方法探针读不到，只能确认 environments 成员存在）"
       },
       {
         "name": "sessionController",
@@ -48,9 +49,10 @@
       {
         "name": "agents",
         "members": [
-          "create"
+          "create",
+          "createFromData"
         ],
-        "why": "lib/relocate.js 用 fork 种子在新的 cwd 下重建会话"
+        "why": "lib/relocate.js 用种子在新的 cwd 下重建会话：旧宿主走 create(seed)，0.4 走 sessionData.fork + createFromData"
       },
       {
         "name": "sessionQuery",
