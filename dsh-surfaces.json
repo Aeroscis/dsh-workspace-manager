@@ -1,5 +1,5 @@
 {
-  "$comment": "本插件依赖的宿主接口（DSH 0.4 的环境目录模型）。scripts/compat-probe.mjs 读这份清单，去宿主产物里逐项确认还在不在；宿主升级后只说变了什么，不重新推导一遍依赖。新增对宿主接口的调用时，把服务名和方法加进来。嵌套成员（workspaceRegistry.environments.mainDirectory/setResources、workspace 实体的 attachSession/detachSession、sessionQuery 观察结果的 data.fork/readEvents）不在此列，需结合宿主 README 人工核对。",
+  "$comment": "本插件依赖的宿主接口（兼容 DSH 0.2/0.3 与 0.4 环境模型）。scripts/compat-probe.mjs 读这份清单，去宿主产物里逐项确认还在不在；宿主升级后只说变了什么，不重新推导一遍依赖。新增对宿主接口的调用时，把服务名和方法加进来。嵌套成员（workspaceRegistry.environments.mainDirectory/setResources、workspace 实体的 attachSession/detachSession、sessionQuery 观察结果的 data.fork/readEvents）不在此列，需结合宿主 README 人工核对。",
   "host": {
     "services": [
       {
@@ -7,16 +7,21 @@
         "members": [
           "register"
         ],
-        "why": "lib/routes.js 通过它注册 /dsh-workspace-manager/api/* 四个端点"
+        "why": "lib/routes.js 通过它注册 /dsh-workspace-manager/api/* 五个端点"
       },
       {
         "name": "workspaceRegistry",
         "members": [
           "get",
-          "environments",
-          "archiveSession"
+          "list",
+          "create",
+          "delete",
+          "resolveByPath",
+          "insertBefore",
+          "archiveSession",
+          "environments"
         ],
-        "why": "lib/relocate.js 读工作区、经 environments.mainDirectory/setResources 原地改默认环境目录、归档旧会话；lib/move-session.js 用工作区实体的 detachSession/attachSession 在两个工作区之间移动会话"
+        "why": "lib/relocate.js 迁移读记录、查占用、建/删记录、按位置插回、归档旧会话；0.4 通过 environments.mainDirectory 读主目录、environments.setResources 原地更新目录（嵌套方法探针读不到，只能确认 environments 成员存在）；lib/move-session.js 用工作区实体的 detachSession/attachSession 在两个工作区之间移动会话"
       },
       {
         "name": "sessionController",
@@ -24,7 +29,7 @@
           "create",
           "cancel"
         ],
-        "why": "lib/relocate.js 迁移时在新路径建占位空会话、取消旧会话的回合"
+        "why": "lib/relocate.js 迁移时在新路径建占位空会话（0.4 传 workspaceId）、取消旧会话的回合"
       },
       {
         "name": "desktopFiles",
@@ -47,14 +52,14 @@
           "create",
           "createFromData"
         ],
-        "why": "lib/relocate.js 用 createFromData 发布从官方 fork 种子建出的新会话；空会话降级走 create"
+        "why": "lib/relocate.js 用种子在新的 cwd 下重建会话：旧宿主走 create(seed)，0.4 走 sessionData.fork + createFromData"
       },
       {
         "name": "sessionQuery",
         "members": [
           "observeSession"
         ],
-        "why": "lib/relocate.js 读取旧会话的 header/事件/只读数据，再用 data.fork 复刻历史"
+        "why": "lib/relocate.js 读取旧会话 header/事件/只读数据，再用 data.fork 复刻历史或构造种子（嵌套 data.fork 探针读不到，需人工核对）"
       },
       {
         "name": "agentPresets",
@@ -111,13 +116,6 @@
         "why": "client.js 判断活动与运行状态，自动上浮的输入"
       },
       {
-        "name": "remote",
-        "members": [
-          "$on"
-        ],
-        "why": "client.js 订阅 api-session/status 事件更新运行状态"
-      },
-      {
         "name": "slots",
         "members": [
           "inject",
@@ -133,6 +131,13 @@
           "subscribe"
         ],
         "why": "client.js 注册中英文字典"
+      },
+      {
+        "name": "remote",
+        "members": [
+          "$on"
+        ],
+        "why": "client.js 订阅 api-session/status 事件更新运行状态"
       }
     ],
     "slots": [

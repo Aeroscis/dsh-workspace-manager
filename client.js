@@ -1090,6 +1090,219 @@ window.__ModuleLoader__.load({
           })
         }
 
+        // Legacy DSH 0.2/0.3 fallback: those releases have no
+        // "sidebar.workspaces.header.action" slot, so the launcher falls back
+        // to the original DOM insertion below. DSH 0.4+ never runs this path;
+        // there the slot button above is the only launcher (which is why
+        // dsh-claude-style's restyled search field cannot hide it).
+        // ---------------------------------------------------------- launcher
+        // The button is a plain DOM node in the official header row (React
+        // rebuilds that row at will, so the sync pass re-inserts it). It lives
+        // between the section title and the search field because that is where
+        // the shipped layout keeps free space: the search slot owns the
+        // free-space margin, and the button takes that margin over while it is
+        // mounted. Animations, scrolling and the dock's own shift therefore
+        // carry the button along with the official controls — no coordinates.
+        let launcherSlotDeclared = false
+        let legacyLauncherActive = false
+        let legacyLauncherObserver = null
+        let legacyLauncherOffPanel = null
+        let legacyLauncherOnResize = null
+        let legacyFallbackTimer
+        let launcherNode = null
+        let launcherSlot = null
+        let launcherSuppressedWidth = -1
+        let launcherRemeasure = false
+        let launcherTimer
+        let launcherHeader = null
+        let launcherResizer = null
+        let launcherClassObserver = null
+        let launcherPaintKey = ''
+
+        function removeLauncher() {
+          if (launcherSlot) {
+            launcherSlot.style.marginLeft = ''
+            launcherSlot = null
+          }
+          if (launcherNode) {
+            launcherNode.remove()
+            launcherNode = null
+          }
+          launcherPaintKey = ''
+        }
+
+        function paintLauncher() {
+          if (!launcherNode) return
+          const open = panel.get().open === true
+          const label = t()(open ? 'close' : 'open')
+          const key = `${open}|${label}`
+          if (key === launcherPaintKey) return
+          launcherPaintKey = key
+          launcherNode.dataset.active = open ? 'true' : 'false'
+          launcherNode.setAttribute('aria-expanded', open ? 'true' : 'false')
+          launcherNode.setAttribute('aria-label', label)
+          launcherNode.title = label
+        }
+
+        function createLauncherNode() {
+          const node = document.createElement('button')
+          node.type = 'button'
+          node.setAttribute(LAUNCHER_ATTR, '')
+          node.className = 'wsm-launcher'
+          node.style.marginLeft = 'auto'
+          node.innerHTML = MANAGE_ICON_SVG
+          // The row itself handles presses; the button's must not reach it.
+          const swallow = (event) => event.stopPropagation()
+          node.addEventListener('pointerdown', swallow)
+          node.addEventListener('mousedown', swallow)
+          node.addEventListener('click', (event) => {
+            event.preventDefault()
+            event.stopPropagation()
+            if (panel.get().open) {
+              panel.set({ open: false })
+              return
+            }
+            const rect = node.getBoundingClientRect()
+            panel.set({
+              open: true,
+              anchor: { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom },
+            })
+          })
+          return node
+        }
+
+        function watchLauncherHeader(header) {
+          if (launcherHeader === header) return
+          launcherResizer?.disconnect()
+          launcherClassObserver?.disconnect()
+          launcherHeader = header
+          // Expanding the search replaces the row's shape (searchSlotExpanded /
+          // headerActionsHidden) through class names only — no childList
+          // mutation, so the row is watched directly.
+          launcherClassObserver = new MutationObserver(() => scheduleLauncher(0))
+          launcherClassObserver.observe(header, {
+            attributes: true,
+            subtree: true,
+            attributeFilter: ['class'],
+          })
+          if (typeof ResizeObserver !== 'function') return
+          launcherResizer = new ResizeObserver(() => {
+            launcherSuppressedWidth = -1
+            launcherRemeasure = true
+            scheduleLauncher(0)
+          })
+          launcherResizer.observe(header)
+        }
+
+        // The header clips (`overflow:hidden`): the third control only fits
+        // while there is spare room, and when it does not, the row is left
+        // exactly as shipped. The fit is measured after inserting (see below).
+        function syncLauncher() {
+          const header = document.querySelector('[class*="sectionHeader"]')
+          const slot = header?.querySelector('[class*="searchSlot"]')
+          if (!header || !slot || header.clientWidth <= 0) {
+            removeLauncher()
+            return
+          }
+          watchLauncherHeader(header)
+          // Searching replaces the whole row; the rail layout has no title gap.
+          if (header.querySelector('[class*="searchSlotExpanded"]')) {
+            removeLauncher()
+            return
+          }
+          if (launcherSuppressedWidth >= 0 && launcherSuppressedWidth === header.clientWidth) {
+            removeLauncher()
+            return
+          }
+          // Already in place: only the state label can have changed. Re-checking
+          // the fit here would force a synchronous layout on every mutation of
+          // the page (the panel's own row list included) — so it is only redone
+          // when the column width actually changed.
+          const attached =
+            launcherNode !== null && launcherNode.parentElement === header && launcherNode.nextSibling === slot
+          if (attached && !launcherRemeasure) {
+            paintLauncher()
+            return
+          }
+          if (!attached) {
+            if (!launcherNode) launcherNode = createLauncherNode()
+            // React may drop the node or reorder the row at any time.
+            header.insertBefore(launcherNode, slot)
+            launcherSlot = slot
+            slot.style.marginLeft = '0'
+          }
+          launcherSuppressedWidth = -1
+          launcherRemeasure = false
+          paintLauncher()
+          // `overflow:hidden` + `justify-content:flex-end` means content too
+          // wide is clipped on the LEFT and `scrollWidth` never grows, so the
+          // squeeze is measured instead: the search slot shrinks below its 28px
+          // cap first, then the section label is pushed out of the row.
+          const headerRect = header.getBoundingClientRect()
+          const slotRect = slot.getBoundingClientRect()
+          const label = header.querySelector('[class*="sectionLabel"]')
+          const labelRect = label?.getBoundingClientRect()
+          const squeezed =
+            slotRect.width < 27 ||
+            (labelRect !== undefined && labelRect.width > 0 && labelRect.left < headerRect.left - 0.5)
+          if (squeezed) {
+            launcherSuppressedWidth = header.clientWidth
+            removeLauncher()
+          }
+        }
+
+        function scheduleLauncher(delay) {
+          if (launcherTimer !== undefined) return
+          launcherTimer = setTimeout(() => {
+            launcherTimer = undefined
+            try {
+              syncLauncher()
+            } catch {
+              /* the official DOM can be mid-flight; the next pass recovers */
+            }
+          }, delay)
+        }
+
+        function startLegacyLauncher() {
+          if (legacyLauncherActive || launcherSlotDeclared || typeof document === 'undefined') return
+          legacyLauncherActive = true
+          legacyLauncherObserver = new MutationObserver(() => scheduleLauncher(60))
+          legacyLauncherObserver.observe(document.body, { childList: true, subtree: true })
+          legacyLauncherOnResize = () => {
+            launcherSuppressedWidth = -1
+            launcherRemeasure = true
+            scheduleLauncher(0)
+          }
+          window.addEventListener('resize', legacyLauncherOnResize)
+          legacyLauncherOffPanel = panel.subscribe(() => scheduleLauncher(0))
+          scheduleLauncher(0)
+        }
+
+        function stopLegacyLauncher() {
+          legacyLauncherActive = false
+          legacyLauncherObserver?.disconnect()
+          legacyLauncherObserver = null
+          if (legacyLauncherOnResize !== null) {
+            window.removeEventListener('resize', legacyLauncherOnResize)
+            legacyLauncherOnResize = null
+          }
+          if (legacyLauncherOffPanel !== null) {
+            legacyLauncherOffPanel()
+            legacyLauncherOffPanel = null
+          }
+          if (launcherTimer !== undefined) {
+            clearTimeout(launcherTimer)
+            launcherTimer = undefined
+          }
+          launcherResizer?.disconnect()
+          launcherResizer = null
+          launcherClassObserver?.disconnect()
+          launcherClassObserver = null
+          launcherHeader = null
+          removeLauncher()
+        }
+
+
         // ------------------------------------------------------------ surface
         function useTranslate() {
           const [, setTick] = React.useState(0)
@@ -1378,6 +1591,9 @@ window.__ModuleLoader__.load({
           // button only appears once the Host confirms it, so a headless host
           // never shows a control that cannot work.
           const [canOpenPath, setCanOpenPath] = React.useState(false)
+          // Moving a session needs DSH 0.4's workspace.detachSession; older
+          // hosts report false and the row keeps only the actions they serve.
+          const [canMoveSessions, setCanMoveSessions] = React.useState(false)
           // Width: a dragged width wins; otherwise the panel sizes itself to the
           // longest workspace name once, at open time.
           const [autoWidth, setAutoWidth] = React.useState(null)
@@ -1402,7 +1618,9 @@ window.__ModuleLoader__.load({
             let live = true
             apiCapabilities()
               .then((body) => {
-                if (live) setCanOpenPath(body.canOpenPath === true)
+                if (!live) return
+                setCanOpenPath(body.canOpenPath === true)
+                setCanMoveSessions(body.canMoveSessions === true)
               })
               .catch(() => {
                 /* Host half absent: keep the row actions it can serve. */
@@ -2007,18 +2225,20 @@ window.__ModuleLoader__.load({
                   },
                   iconRepath(),
                 ),
-                h(
-                  'button',
-                  {
-                    type: 'button',
-                    className: 'wsm-icon wsm-reveal',
-                    title: tr('moveSessions'),
-                    'aria-label': tr('moveSessions'),
-                    disabled: busy || items.length < 2 || movable.length === 0,
-                    onClick: () => openMover(workspace.workspaceId),
-                  },
-                  iconMove(),
-                ),
+                canMoveSessions
+                  ? h(
+                      'button',
+                      {
+                        type: 'button',
+                        className: 'wsm-icon wsm-reveal',
+                        title: tr('moveSessions'),
+                        'aria-label': tr('moveSessions'),
+                        disabled: busy || items.length < 2 || movable.length === 0,
+                        onClick: () => openMover(workspace.workspaceId),
+                      },
+                      iconMove(),
+                    )
+                  : null,
                 h(
                   'button',
                   {
@@ -2175,7 +2395,9 @@ window.__ModuleLoader__.load({
                     { className: 'wsm-repath-note' },
                     relocResult.orderKept ? tr('repathOrderKept') : tr('repathOrderLost'),
                   ),
-                  h('div', { className: 'wsm-repath-note' }, tr('repathWorkspaceKept')),
+                  relocResult.inPlace === true || relocResult.oldWorkspaceId === relocResult.newWorkspaceId
+                    ? h('div', { className: 'wsm-repath-note' }, tr('repathWorkspaceKept'))
+                    : null,
                   h(
                     'div',
                     { className: 'wsm-confirm-actions' },
@@ -2240,16 +2462,37 @@ window.__ModuleLoader__.load({
           }
         }, 'workspace-manager: styles')
 
-        ctx.slots.inject('sidebar.workspaces.header.action', () =>
-          ctx.slots.register(
+        ctx.slots.inject('sidebar.workspaces.header.action', () => {
+          launcherSlotDeclared = true
+          stopLegacyLauncher()
+          return ctx.slots.register(
             {
               name: 'sidebar.workspaces.header.action',
               id: 'workspace-manager',
               order: 60,
             },
             LauncherButton,
-          ),
-        )
+          )
+        })
+
+        // DSH 0.2/0.3 declare neither the header action slot nor a replacement.
+        // Give a later declaration one turn of the event loop, then fall back
+        // to the old title-row insertion. If the slot is declared later, its
+        // inject callback stops this fallback before registering LauncherButton.
+        ctx.effect(() => {
+          if (launcherSlotDeclared) return () => {}
+          legacyFallbackTimer = setTimeout(() => {
+            legacyFallbackTimer = undefined
+            if (!launcherSlotDeclared) startLegacyLauncher()
+          }, 250)
+          return () => {
+            if (legacyFallbackTimer !== undefined) {
+              clearTimeout(legacyFallbackTimer)
+              legacyFallbackTimer = undefined
+            }
+            stopLegacyLauncher()
+          }
+        }, 'workspace-manager: launcher fallback')
 
         ctx.slots.inject('shell.overlay', () =>
           ctx.slots.register(

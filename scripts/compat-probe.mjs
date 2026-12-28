@@ -60,17 +60,17 @@ const BASELINE_FILE = path.join(REPO_ROOT, 'dsh-baseline.json')
 const normalize = (value) => value.replaceAll('\\', '/').replace(/^\.\//, '')
 
 /**
- * 新一些的 Desktop 安装把运行时放在归档里的 `dsh/` 子目录
- * （`dsh/node_modules/@deepseek-ai/dsh/package.json`），而不是归档的
- * `node_modules/`。这里找出那个前缀，并把之后读取的所有相对路径都按
- * 去掉前缀后的归档根解析；老布局返回空串，行为不变。
+ * 运行时在归档或解包目录里的前缀。旧版桌面端把运行时直接放在根目录，前缀为空；
+ * 0.4 起打包成 `dsh/node_modules/@deepseek-ai/...`，前缀是 `dsh/`。
+ * 以 dsh-app-boot 的 package.json 实际位置为准，后续读取都改成相对运行时的逻辑路径。
  */
-function detectRootPrefix(names) {
-  const marker = 'node_modules/@deepseek-ai/dsh/package.json'
-  const candidates = names.filter((name) => name === marker || name.endsWith(`/${marker}`))
-  candidates.sort((left, right) => left.length - right.length)
-  const hit = candidates[0]
-  return hit === undefined ? '' : hit.slice(0, hit.length - marker.length)
+function runtimeRootOf(indices) {
+  let found
+  for (const name of indices) {
+    const match = /^(.*?)node_modules\/@deepseek-ai\/dsh-app-boot\/package\.json$/.exec(normalize(name))
+    if (match !== null && (found === undefined || match[1].length > found.length)) found = match[1]
+  }
+  return found ?? ''
 }
 
 /**
@@ -99,25 +99,18 @@ function openAsar(asarPath) {
   }
   walk(directory, '')
 
-  const prefix = detectRootPrefix([...index.keys()])
-  const relative = new Map()
-  for (const [name, entry] of index) {
-    if (prefix === '' || name.startsWith(prefix))
-      relative.set(prefix === '' ? name : name.slice(prefix.length), entry)
-  }
-  const relOf = (value) => {
-    const normalized = normalize(value)
-    return prefix !== '' && normalized.startsWith(prefix) ? normalized.slice(prefix.length) : normalized
-  }
-
+  const runtimeRoot = runtimeRootOf(index.keys())
+  const logical = [...index.keys()]
+    .filter((name) => name.startsWith(runtimeRoot))
+    .map((name) => name.slice(runtimeRoot.length))
   return {
     kind: 'asar',
     path: asarPath,
-    describe: prefix === '' ? asarPath : `${asarPath}（运行时根 ${prefix}）`,
-    indices: [...relative.keys()],
-    has: (value) => relative.has(relOf(value)),
-    read(value) {
-      const entry = relative.get(relOf(value))
+    describe: asarPath,
+    indices: logical,
+    has: (relative) => index.has(runtimeRoot + normalize(relative)),
+    read(relative) {
+      const entry = index.get(runtimeRoot + normalize(relative))
       if (entry === undefined) return undefined
       const buffer = Buffer.alloc(entry.size)
       fs.readSync(fd, buffer, 0, entry.size, baseOffset + entry.offset)
@@ -145,26 +138,18 @@ function openDirectory(rootPath) {
   }
   walk('')
 
-  const prefix = detectRootPrefix(files.map(normalize))
-  const set = new Set()
-  for (const file of files) {
-    const name = normalize(file)
-    if (prefix === '' || name.startsWith(prefix))
-      set.add(prefix === '' ? name : name.slice(prefix.length))
-  }
-  const relOf = (value) => {
-    const normalized = normalize(value)
-    return prefix !== '' && normalized.startsWith(prefix) ? normalized.slice(prefix.length) : normalized
-  }
+  const normalized = files.map(normalize)
+  const runtimeRoot = runtimeRootOf(normalized)
+  const set = new Set(normalized.filter((name) => name.startsWith(runtimeRoot)).map((name) => name.slice(runtimeRoot.length)))
   return {
     kind: 'directory',
     path: rootPath,
-    describe: prefix === '' ? rootPath : `${rootPath}（运行时根 ${prefix}）`,
+    describe: rootPath,
     indices: [...set],
-    has: (value) => set.has(relOf(value)),
-    read(value) {
+    has: (relative) => set.has(normalize(relative)),
+    read(relative) {
       try {
-        return fs.readFileSync(path.join(rootPath, relOf(value)), 'utf8')
+        return fs.readFileSync(path.join(rootPath, runtimeRoot + normalize(relative)), 'utf8')
       } catch {
         return undefined
       }
@@ -200,14 +185,29 @@ function openHost() {
     }
   }
 
-  const fallbacks = [
+  const fallbacks = []
+  // 正在运行的桌面端（或由它启动的进程）指向的宿主优先于猜测的安装路径。
+  if (process.env.DSH_NODE_EXECUTABLE !== undefined) {
+    fallbacks.push(
+      path.join(path.dirname(process.env.DSH_NODE_EXECUTABLE), 'resources', 'app.asar'),
+      path.join(path.dirname(process.env.DSH_NODE_EXECUTABLE), 'resources', 'app'),
+    )
+  }
+  if (process.platform === 'win32') {
+    const localAppData = process.env.LOCALAPPDATA ?? path.join(os.homedir(), 'AppData', 'Local')
+    fallbacks.push(
+      path.join(localAppData, 'Programs', 'DeepSeek Harness', 'resources', 'app.asar'),
+      path.join(localAppData, 'Programs', 'DeepSeek Harness', 'resources', 'app'),
+    )
+  }
+  fallbacks.push(
     path.join(path.dirname(process.execPath), 'resources', 'app.asar'),
     path.join(path.dirname(process.execPath), 'resources', 'app'),
     'C:/Program Files/DSH NEXT/resources/app.asar',
     'C:/Program Files/DSH NEXT/resources/app',
     'C:/Program Files/DSH Desktop/resources/app.asar',
     'C:/Program Files/DSH Desktop/resources/app',
-  ]
+  )
   for (const candidate of fallbacks) {
     const opened = openCandidate(candidate)
     if (opened !== undefined) return opened
@@ -310,9 +310,7 @@ function extractPackage(host, packageName, wanted, entryRelative) {
     .update(`${host.describe}\u0000${packageName}\u0000${selected.join('\u0000')}`)
     .digest('hex')
     .slice(0, 12)
-  // Keep the node_modules layout so requireFromAnchors(target/package.json)
-  // can resolve the extracted package by name (semver, acorn).
-  const target = path.join(os.tmpdir(), 'dsh-compat-probe', key, 'node_modules', packageName)
+  const target = path.join(os.tmpdir(), 'dsh-compat-probe', key, packageName)
   const marker = path.join(target, '.complete')
 
   if (!fs.existsSync(marker)) {

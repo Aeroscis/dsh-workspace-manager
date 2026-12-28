@@ -1,7 +1,7 @@
 {
   "$comment": "本文件由 node scripts/compat-probe.mjs --write-baseline 生成，记录确认可用的宿主版本与接口表面，供后续升级比对。",
   "runtime": "0.4.0-rc.1",
-  "recordedAt": "2026-12-28T15:09:33.431Z",
+  "recordedAt": "2026-12-28T15:25:54.349Z",
   "surface": {
     "hostServices": {
       "webServer": {
@@ -61,11 +61,6 @@
         "provider": "dsh-session-store",
         "missingMembers": []
       },
-      "remote": {
-        "provided": true,
-        "provider": "dsh-api-gateway",
-        "missingMembers": []
-      },
       "slots": {
         "provided": true,
         "provider": "dsh-client-ui-renderer",
@@ -74,6 +69,11 @@
       "locale": {
         "provided": true,
         "provider": "dsh-client-locale",
+        "missingMembers": []
+      },
+      "remote": {
+        "provided": true,
+        "provider": "dsh-api-gateway",
         "missingMembers": []
       }
     },

@@ -10,7 +10,9 @@
 
 - **侧栏「工作区管理」启动图标在自定义侧栏主题下消失**：旧实现把启动按钮作为外来节点直接插进官方「工作区」标题行，并用官方 `.searchSlot` 的宽度判断是否「挤不下」。`dsh-claude-style` 的独立搜索布局会把官方 `.searchSlot` 改成 `position:absolute; width:1px; opacity:0` 的隐藏节点，插件因此误判被挤压并永久抑制按钮（记录下来的标题行宽度不变，按钮便不再回来）。
 - **改用官方插槽**：启动按钮现在注册在 `sidebar.workspaces.header.action`（`LauncherButton`），由工作区面板在官方的标题行动作区里按同款 28px 按钮渲染，与视图选项、添加工作区按钮排在一起；移除对标题行 DOM 的注入、`MutationObserver`、`ResizeObserver` 与宽度抑制逻辑，也不再依赖搜索框的 DOM 形状。`dsh-surfaces.json` 与 `dsh-baseline.json` 同步登记该插槽。
-- **测试**：新增 `test/launcher-slot.test.mjs`，校验启动按钮的插槽注册、无障碍状态与「不再探测 `searchSlot` / 注入标题行 DOM」的约束。
+- **兼容 dsh-claude-style**：明确适配 `dsh-claude-style` 的独立搜索布局（它会把官方 `.searchSlot` 改为隐藏节点并注入自己的操作区）；启动按钮不再依赖该搜索槽的宽度或 DOM 形状，启用该主题时仍正常显示并可打开面板。
+- **保留旧宿主兼容**：DSH 0.4 走官方插槽；0.2/0.3 没有该插槽时回退到旧的标题行插入逻辑。合并上游 0.5.5 后同时保留其对 0.2–0.4 的全部兼容代码与测试。
+- **测试**：新增 `test/launcher-slot.test.mjs`，校验启动按钮的插槽注册、无障碍状态与「不再探测 `searchSlot` / 注入标题行 DOM」的约束（旧宿主回退逻辑单独保留）。
 
 ## [0.7.0] - 2026-12-27
 
@@ -26,28 +28,16 @@
 - **客户端**：新增内联 `MoveSessionsDialog`、`movableSessions` 可见性筛选与移动图标；
   行工具栏新增第五个图标，内容默认宽度同步加宽。README、插件描述与 `dsh-surfaces.json` 说明已更新。
 - **测试**：新增 `test/move-session.test.mjs`（成功、错误回滚、回滚失败、提交后报错、参数校验）与
-  `test/move-sessions-rule.test.mjs`（可见会话筛选），并加入 `npm test`。在 DSH 0.4.0-rc.1 上全套测试通过。
+  `test/move-sessions-rule.test.mjs`（可见会话筛选），并加入 `npm test`。合并上游 0.5.5 的 DSH 0.4 适配与兼容测试后，在 DSH 0.4.0-rc.1 上全套测试通过。
 
-## [0.6.0] - 2026-12-27
+## [0.5.5] - 2026-12-28
 
-### 兼容：DSH 0.4.0-rc.1（工作区环境模型）
+### 兼容：DSH 0.4.0
 
-- **`engines.dsh` 改为 `^0.4.0-rc.1`**（peer 依赖同步），覆盖 0.4.x（含预发布版），拒绝更早的 0.3 与下一个大版本 0.5。
-- **目录改从默认环境读取**：0.4 的工作区记录不再带 `path`，改为 `defaultEnvironmentId` + `environments` 表。
-  `lib/actions.js` 用 `workspaceRegistry.environments.mainDirectory(defaultEnvironmentId)` 打开工作区目录；
-  `lib/relocate.js` 的 probe 同样从默认环境读取当前路径。
-- **路径迁移改为原地更新环境资源**：`environments.setResources(defaultEnvironmentId, resources)` 把主目录换成新路径并保留其余目录；
-  工作区 id、标题、会话账目与侧栏排序位全部保持不变，不再删除旧工作区、新建记录、迁移置顶 id。
-  0.4 允许多个工作区共用同一主目录，因此不再把「目标路径已被其他工作区注册」当成冲突。
-- **会话复刻改用 0.4 官方接口**：`agents.create()` 在 0.4 拒绝 `seed` 等历史输入；改为
-  `sessionQuery.observeSession()` 读旧会话 → `ReadonlySessionData.fork(childId, { at, meta: { cwd } })` 造子会话数据 →
-  `agents.createFromData()` 发布 Agent → 挂进同一个工作区。仍在目标目录的会话原样保留；
-  其余旧会话归档（`stopActivity: true`）并移出工作区账目；一条都没留下时在新路径开一条空会话。
-- **客户端**：结果卡新增「工作区记录保持不变」；仍优先按官方侧栏属性 `data-sidebar-workspace-header` 定位标题行，
-  旧类名兜底保留。
-- 同步更新 `test/relocate.test.mjs`（假宿主覆盖 rebind、搬目录 + 复刻、原会话保留、不带对话、环境写入失败回滚）、
-  `test/open.test.mjs` 夹具、`dsh-surfaces.json` 与 `scripts/check-release.mjs` 的版本断言。
-  在 0.4.0-rc.1 上全部测试通过。
+- **适配工作区存储 v3**：0.4 的宿主 `Workspace` 不再有 `.path`，主目录统一改读 `workspaceRegistry.environments.mainDirectory(defaultEnvironmentId)`；旧宿主仍回退 `workspace.path`。路径迁移的预检、冲突提示与「打开目录」同步改用主目录。
+- **0.4 上的路径迁移改为原地更新默认环境**：搬移或重绑通过 `environments.setResources` 替换主目录并保留其余环境资源，工作区 id、排序与会话账目不变；环境更新失败仍把搬走的目录回滚。旧宿主保留新建记录、删旧记录与插回原位的编排（并修正排序位保留时机）。
+- **历史接续适配 0.4 会话数据接口**：优先用 `ReadonlySessionData.fork` 生成带继承标记的子会话，再交给 `agents.createFromData`（取消旧会话的回合与归档行为不变，归档后从工作区账目移出）；旧宿主继续走种子 + `agents.create`。空工作区占位会话在 0.4 上通过 `sessionController.create({ workspaceId })` 直接落到目标工作区。
+- `dsh-surfaces.json` 补声明 `workspaceRegistry.environments` 与 `agents.createFromData`，兼容基线推进到 0.4.0-rc.1；`scripts/check-release.mjs` 的范围断言同步覆盖 0.4.x、拒绝 0.5。
 
 ## [0.5.4] - 2026-12-14
 

@@ -7,7 +7,7 @@
  * accounted by at most one Workspace, and attach prepends it to the target.
  */
 import assert from 'node:assert/strict'
-import { moveSessionToWorkspace } from '../lib/move-session.js'
+import { moveSessionToWorkspace, supportsSessionMove } from '../lib/move-session.js'
 
 function makeHost({ sourceIds = [], targetIds = [], known, hooks = {} } = {}) {
   const allKnown = new Set(known ?? [...sourceIds, ...targetIds])
@@ -170,6 +170,25 @@ const noopLog = () => {}
   assert.match(result.message, /原归属也未能恢复/)
   assert.equal(host.source.sessionIds.includes('s2'), false)
   assert.deepEqual(host.target.sessionIds, ['s3'])
+}
+
+// ---------------- host capability: old hosts without detachSession say no
+{
+  const host = makeHost({ sourceIds: ['s1'], targetIds: ['s2'], known: ['s1', 's2'] })
+  const modern = { get: (name) => (name === 'workspaceRegistry' ? { list: () => [host.source], environments: { mainDirectory: () => '/tmp' } } : undefined) }
+  assert.equal(supportsSessionMove(modern), true, '0.4 workspace entities expose detachSession')
+  const legacyWorkspace = { id: 'w1', path: '/old', sessionIds: [], async attachSession() {} }
+  const legacy = { get: (name) => (name === 'workspaceRegistry' ? { list: () => [legacyWorkspace] } : undefined) }
+  assert.equal(supportsSessionMove(legacy), false, 'old host workspace has only attachSession')
+  assert.equal(supportsSessionMove({ get: () => undefined }), false, 'missing registry is unsupported')
+  delete host.source.detachSession
+  const result = await moveSessionToWorkspace(host.ctx, noopLog, {
+    workspaceId: 'w1', sessionId: 's1', targetWorkspaceId: 'w2',
+  })
+  assert.equal(result.ok, false)
+  assert.equal(result.code, 'badRequest')
+  assert.match(result.message, /DSH 0\.4/)
+  assert.deepEqual(host.source.sessionIds, ['s1'], 'a refused move changes nothing')
 }
 
 // -------- an attach that committed before surfacing an error counts as moved
