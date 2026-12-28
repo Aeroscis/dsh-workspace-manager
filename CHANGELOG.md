@@ -4,6 +4,32 @@
 
 发布渠道：npm [`@aeroscis/dsh-workspace-manager`](https://www.npmjs.com/package/@aeroscis/dsh-workspace-manager) · 源码 <https://github.com/Aeroscis/dsh-workspace-manager>
 
+## [0.7.1] - 2026-12-28
+
+### 修复
+
+- **侧栏「工作区管理」启动图标在自定义侧栏主题下消失**：旧实现把启动按钮作为外来节点直接插进官方「工作区」标题行，并用官方 `.searchSlot` 的宽度判断是否「挤不下」。`dsh-claude-style` 的独立搜索布局会把官方 `.searchSlot` 改成 `position:absolute; width:1px; opacity:0` 的隐藏节点，插件因此误判被挤压并永久抑制按钮（记录下来的标题行宽度不变，按钮便不再回来）。
+- **改用官方插槽**：启动按钮现在注册在 `sidebar.workspaces.header.action`（`LauncherButton`），由工作区面板在官方的标题行动作区里按同款 28px 按钮渲染，与视图选项、添加工作区按钮排在一起；移除对标题行 DOM 的注入、`MutationObserver`、`ResizeObserver` 与宽度抑制逻辑，也不再依赖搜索框的 DOM 形状。`dsh-surfaces.json` 与 `dsh-baseline.json` 同步登记该插槽。
+- **兼容 dsh-claude-style**：明确适配 `dsh-claude-style` 的独立搜索布局（它会把官方 `.searchSlot` 改为隐藏节点并注入自己的操作区）；启动按钮不再依赖该搜索槽的宽度或 DOM 形状，启用该主题时仍正常显示并可打开面板。
+- **保留旧宿主兼容**：DSH 0.4 走官方插槽；0.2/0.3 没有该插槽时回退到旧的标题行插入逻辑。合并上游 0.5.5 后同时保留其对 0.2–0.4 的全部兼容代码与测试。
+- **测试**：新增 `test/launcher-slot.test.mjs`，校验启动按钮的插槽注册、无障碍状态与「不再探测 `searchSlot` / 注入标题行 DOM」的约束（旧宿主回退逻辑单独保留）。
+
+## [0.7.0] - 2026-12-27
+
+### 新增
+
+- **把会话移动到其它工作区**：每个工作区行新增「移动会话」按钮（⇄）。点击后列出该工作区的可见普通会话，
+  每条会话选择一个目标工作区后点「移动」即可。只列出非空白、非 subagent/side、未归档的会话，
+  顺序与工作区账目一致。
+- **宿主端点**：新增 `POST /dsh-workspace-manager/api/move-session`（`lib/move-session.js`、`lib/routes.js`）。
+  DSH 0.4 没有官方跨工作区移动接口，宿主执行 `source.detachSession` → `target.attachSession`，
+  目标挂入失败时回滚恢复原归属；只改工作区账目（会话进入目标工作区首位），
+  不改会话日志、cwd、跟随的环境、置顶或归档状态；运行中的会话不会被中断。
+- **客户端**：新增内联 `MoveSessionsDialog`、`movableSessions` 可见性筛选与移动图标；
+  行工具栏新增第五个图标，内容默认宽度同步加宽。README、插件描述与 `dsh-surfaces.json` 说明已更新。
+- **测试**：新增 `test/move-session.test.mjs`（成功、错误回滚、回滚失败、提交后报错、参数校验）与
+  `test/move-sessions-rule.test.mjs`（可见会话筛选），并加入 `npm test`。合并上游 0.5.5 的 DSH 0.4 适配与兼容测试后，在 DSH 0.4.0-rc.1 上全套测试通过。
+
 ## [0.5.5] - 2026-12-28
 
 ### 兼容：DSH 0.4.0
